@@ -1,0 +1,137 @@
++-o Root  <class IORegistryEntry, id 0x100000100, retain 32>
+  +-o J715AP  <class IOPlatformExpertDevice, id 0x100000278, registered, matched, active, busy 0 (532023 ms), retain 37>
+    +-o options  <class IODTNVRAM, id 0x100000279, registered, matched, active, busy 0 (74 ms), retain 20>
+    | +-o IODTNVRAMDiags  <class IODTNVRAMDiags, id 0x10000027a, registered, matched, active, busy 0 (74 ms), retain 6>
+    | +-o IODTNVRAMPlatformNotifier  <class IODTNVRAMPlatformNotifier, id 0x10000027b, registered, matched, active, busy 0 (73 ms), retain 6>
+    | +-o options-system  <class IODTNVRAMVariables, id 0x10000027c, registered, matched, active, busy 0 (73 ms), retain 6>
+    | +-o options-common  <class IODTNVRAMVariables, id 0x10000027d, registered, matched, active, busy 0 (73 ms), retain 6>
+    +-o AppleARMPE  <class AppleARMPE, id 0x10000027e, registered, matched, active, busy 0 (448119 ms), retain 42>
+    | +-o IOSystemStateNotification  <class IOSystemStateNotification, id 0x100000282, registered, matched, active, busy 0 (0 ms), retain 7>
+    | +-o IOPMrootDomain  <class IOPMrootDomain, id 0x100000283, registered, matched, active, busy 0 (7430 ms), retain 212>
+    | +-o cpu0@0  <class IOPlatformDevice, id 0x100000286, registered, matched, active, busy 0 (7 ms), retain 8>
+    | +-o cpu1@1  <class IOPlatformDevice, id 0x100000287, registered, matched, active, busy 0 (7 ms), retain 8>
+    | +-o cpu2@2  <class IOPlatformDevice, id 0x100000288, registered, matched, active, busy 0 (8 ms), retain 8>
+    | +-o cpu3@3  <class IOPlatformDevice, id 0x100000289, registered, matched, active, busy 0 (8 ms), retain 8>
+    | +-o cpu4@4  <class IOPlatformDevice, id 0x10000028b, registered, matched, active, busy 0 (4 ms), retain 8>
+    | +-o cpu5@5  <class IOPlatformDevice, id 0x10000028c, registered, matched, active, busy 0 (4 ms), retain 8>
+    | +-o cpu6@100  <class IOPlatformDevice, id 0x10000028d, registered, matched, active, busy 0 (4 ms), retain 8>
+    | +-o cpu7@101  <class IOPlatformDevice, id 0x10000028e, registered, matched, active, busy 0 (4 ms), retain 8>
+    | +-o cpu8@102  <class IOPlatformDevice, id 0x10000028f, registered, matched, active, busy 0 (5 ms), retain 8>
+    | +-o cpu9@103  <class IOPlatformDevice, id 0x100000290, registered, matched, active, busy 0 (5 ms), retain 8>
+    | +-o cpus  <class IOPlatformDevice, id 0x100000291, registered, matched, active, busy 0 (3 ms), retain 16>
+    | +-o pram@E6C1C000  <class IOPlatformDevice, id 0x100000292, registered, matched, active, busy 0 (3 ms), retain 6>
+    | +-o vram@E0BB0000  <class IOPlatformDevice, id 0x100000293, registered, matched, active, busy 0 (3 ms), retain 7>
+    | +-o socd-trace-ram@8DE77014  <class IOPlatformDevice, id 0x100000294, registered, matched, active, busy 0 (3 ms), retain 6>
+    | +-o hibernate@1  <class IOPlatformDevice, id 0x100000295, registered, matched, active, busy 0 (3 ms), retain 6>
+    | +-o amfm  <class IOPlatformDevice, id 0x100000296, registered, matched, active, busy 0 (638 ms), retain 7>
+    | +-o arm-io@10F00000  <class IOPlatformDevice, id 0x100000297, registered, matched, active, busy 0 (441544 ms), retain 140>
+    | +-o buttons  <class IOPlatformDevice, id 0x100000298, registered, matched, active, busy 0 (585 ms), retain 8>
+    | +-o port-usb-c-1  <class IOPlatformDevice, id 0x100000299, registered, matched, active, busy 0 (228 ms), retain 7>
+    | +-o port-usb-c-2  <class IOPlatformDevice, id 0x10000029a, registered, matched, active, busy 0 (229 ms), retain 7>
+    | +-o port-magsafe3-1  <class IOPlatformDevice, id 0x10000029b, registered, matched, active, busy 0 (4 ms), retain 7>
+    | +-o backlight  <class IOPlatformDevice, id 0x10000029c, registered, matched, active, busy 0 (285 ms), retain 7>
+    | +-o sacm  <class IOPlatformDevice, id 0x10000029d, registered, matched, active, busy 0 (5 ms), retain 7>
+    | +-o defaults  <class IOPlatformDevice, id 0x10000029e, registered, matched, active, busy 0 (707 ms), retain 33>
+    | +-o product  <class IOPlatformDevice, id 0x10000029f, registered, matched, active, busy 0 (18 ms), retain 17>
+    | +-o iboot-syscfg  <class IOPlatformDevice, id 0x1000002a0, registered, matched, active, busy 0 (5 ms), retain 7>
+    | +-o filesystems-props  <class IOPlatformDevice, id 0x1000002a1, registered, matched, active, busy 0 (4 ms), retain 6>
+    | +-o PassthruInterruptController  <class PassthruInterruptController, id 0x1000002c5, registered, matched, active, busy 0 (0 ms), retain 7>
+    | +-o APCIECMSIController-apciec0  <class APCIECMSIController, id 0x100000325, registered, matched, active, busy 0 (21 ms), retain 7>
+    | +-o APCIECMSIController-apciec1  <class APCIECMSIController, id 0x100000347, registered, matched, active, busy 0 (153 ms), retain 7>
+    | +-o ApplePCIECLegacyIntController-apciec1  <class ApplePCIECLegacyIntController, id 0x10000034c, registered, matched, active, busy 0 (18 ms), retain 7>
+    | +-o ApplePCIEMSIController-apcie  <class ApplePCIEMSIController, id 0x10000036f, registered, matched, active, busy 0 (0 ms), retain 7>
+    | +-o ApplePCIECLegacyIntController-apciec0  <class ApplePCIECLegacyIntController, id 0x100000372, registered, matched, active, busy 0 (0 ms), retain 7>
+    +-o IOResources  <class IOResources, id 0x100000280, registered, matched, active, busy 0 (87898 ms), retain 724>
+    | +-o com_apple_driver_FairPlayIOKit  <class com_apple_driver_FairPlayIOKit, id 0x1000002a3, registered, matched, active, busy 0 (171 ms), retain 9>
+    | +-o AUC  <class AUC, id 0x1000002a4, registered, matched, active, busy 0 (2 ms), retain 5>
+    | +-o AppleARMBootPerf  <class AppleARMBootPerf, id 0x1000002a5, !registered, !matched, active, busy 0, retain 5>
+    | +-o AppleARMSFRManifest  <class AppleARMSFRManifest, id 0x1000002a6, !registered, !matched, active, busy 0, retain 4>
+    | +-o AppleMesaResources  <class AppleMesaResources, id 0x1000002a7, registered, matched, active, busy 0 (0 ms), retain 5>
+    | +-o AppleCredentialManager  <class AppleCredentialManager, id 0x1000002a8, registered, matched, active, busy 0 (1654 ms), retain 24>
+    | +-o AppleDiskImagesController  <class AppleDiskImagesController, id 0x1000002a9, registered, matched, active, busy 0 (55 ms), retain 6>
+    | +-o AppleFDEKeyStore  <class AppleFDEKeyStore, id 0x1000002aa, registered, matched, active, busy 0 (38 ms), retain 6>
+    | +-o ANEDriverRoot  <class H1xANELoadBalancer, id 0x1000002ab, registered, matched, active, busy 0 (5054 ms), retain 17>
+    | +-o AppleIPAppender  <class AppleIPAppender, id 0x1000002ac, registered, matched, active, busy 0 (0 ms), retain 6>
+    | +-o AppleLockdownMode  <class AppleLockdownMode, id 0x1000002ad, !registered, !matched, active, busy 0, retain 4>
+    | +-o AppleRSMChannelController  <class AppleRSMChannelController, id 0x1000002ae, registered, matched, active, busy 0 (3 ms), retain 6>
+    | +-o AppleKeyStore  <class AppleKeyStore, id 0x1000002af, registered, matched, active, busy 0 (68219 ms), retain 115>
+    | +-o AppleKeyStoreTest  <class AppleKeyStoreTest, id 0x1000002b0, !registered, !matched, active, busy 0, retain 4>
+    | +-o AppleT8132ANEHAL  <class AppleT8132ANEHAL, id 0x1000002b1, registered, matched, active, busy 0 (15 ms), retain 5>
+    | +-o AppleUIOMem  <class AppleUIOMem, id 0x1000002b2, registered, matched, active, busy 0 (2 ms), retain 5>
+    | +-o CoreAnalyticsHub  <class CoreAnalyticsHub, id 0x1000002b3, registered, matched, active, busy 0 (265 ms), retain 28>
+    | +-o EndpointSecurityDriver  <class EndpointSecurityDriver, id 0x1000002b4, registered, matched, active, busy 0 (8 ms), retain 8>
+    | +-o IOBluetoothHCIController  <class IOBluetoothHCIController, id 0x1000002b5, registered, matched, active, busy 0 (228 ms), retain 9>
+    | +-o IODisplayWrangler  <class IODisplayWrangler, id 0x1000002b6, registered, matched, active, busy 0 (6 ms), retain 5>
+    | +-o IOHDIXController  <class IOHDIXController, id 0x1000002b7, registered, matched, active, busy 0 (1227 ms), retain 5>
+    | +-o IOKitRegistryCompatibility  <class IOKitRegistryCompatibility, id 0x1000002b8, !registered, !matched, active, busy 0 (46 ms), retain 6>
+    | +-o IOReportHub  <class IOReportHub, id 0x1000002b9, registered, matched, active, busy 0 (188 ms), retain 16>
+    | +-o AppleUSBHostResourcesTypeC  <class AppleUSBHostResourcesTypeC, id 0x1000002bc, registered, matched, active, busy 0 (0 ms), retain 145>
+    | +-o AppleUSBUserHCIResources  <class AppleUSBUserHCIResources, id 0x100000349, registered, matched, active, busy 0 (0 ms), retain 5>
+    | +-o IOUSBMassStorageResource  <class IOUSBMassStorageResource, id 0x10000034a, registered, matched, active, busy 0 (2 ms), retain 5>
+    | +-o IOUserEthernetResource  <class IOUserEthernetResource, id 0x10000034b, registered, matched, active, busy 0 (1 ms), retain 5>
+    | +-o IOTimeSyncRootService  <class IOTimeSyncRootService, id 0x10000068a, registered, matched, active, busy 0 (9 ms), retain 7>
+    | +-o com_apple_AppleFSCompression_AppleFSCompressionTypeDataless  <class com_apple_AppleFSCompression_AppleFSCompressionTypeDataless, id 0x1000006cc, !registered, !matched, active, busy 0, retain 4>
+    | +-o com_apple_AppleFSCompression_AppleFSCompressionTypeZlib  <class com_apple_AppleFSCompression_AppleFSCompressionTypeZlib, id 0x1000006ce, !registered, !matched, active, busy 0, retain 4>
+    | +-o AFKSharedMemoryResource  <class AFKSharedMemoryResource, id 0x1000006cf, !registered, !matched, active, busy 0, retain 4>
+    | +-o AppleMobileFileIntegrity  <class AppleMobileFileIntegrity, id 0x1000006d0, registered, matched, active, busy 0 (505 ms), retain 7>
+    | +-o AppleGCResource  <class AppleGCResource, id 0x1000006d1, registered, matched, active, busy 0 (93 ms), retain 7>
+    | +-o AppleSystemPolicy  <class AppleSystemPolicy, id 0x1000006d2, registered, matched, active, busy 0 (20 ms), retain 8>
+    | +-o com_apple_BootCache  <class com_apple_BootCache, id 0x1000006d3, !registered, !matched, active, busy 0, retain 4>
+    | +-o BootPolicy  <class BootPolicy, id 0x1000006d4, registered, matched, active, busy 0 (469 ms), retain 13>
+    | +-o com_apple_filesystems_hfs  <class com_apple_filesystems_hfs, id 0x1000006d5, !registered, !matched, active, busy 0, retain 4>
+    | +-o IOHIDResource  <class IOHIDResource, id 0x1000006d6, registered, matched, active, busy 0 (534 ms), retain 7>
+    | +-o IOHIDSystem  <class IOHIDSystem, id 0x1000006d7, registered, matched, active, busy 0 (688 ms), retain 14>
+    | |   {
+    | |     "IOClass" = "IOHIDSystem"
+    | |     "HIDScrollCountMaxTimeDeltaBetween" = 600
+    | |     "IOPersonalityPublisher" = "com.apple.iokit.IOHIDFamily"
+    | |     "IOResourceMatch" = "IOBSD"
+    | |     "IOMatchedAtBoot" = Yes
+    | |     "HIDServiceGlobalModifiersUsage" = 1
+    | |     "IOProviderClass" = "IOResources"
+    | |     "IOReportLegendPublic" = Yes
+    | |     "IOProbeScore" = 0
+    | |     "HIDIdleTime" = 10301154625
+    | |     "HIDScrollCountIgnoreMomentumScrolls" = Yes
+    | |     "HIDScrollCountAccelerationFactor" = 163840
+    | |     "HIDServiceSupport" = Yes
+    | |     "HIDScrollCountMouseCanReset" = Yes
+    | |     "IOCFPlugInTypes" = {"0516B563-B15B-11DA-96EB-0014519758EF"="IOHIDFamily.kext/Contents/PlugIns/IOHIDNXEventRouter.plugin"}
+    | |     "VendorID" = 1452
+    | |     "CFBundleIdentifierKernel" = "com.apple.iokit.IOHIDFamily"
+    | |     "HIDScrollCountMinDeltaToSustain" = 20
+    | |     "IOMatchCategory" = "IOHID"
+    | |     "CFBundleIdentifier" = "com.apple.iokit.IOHIDFamily"
+    | |     "HIDScrollCountBootDefault" = {"HIDScrollCountMinDeltaToStart"=30,"HIDScrollCountAccelerationFactor"=163840,"HIDScrollCountMouseCanReset"=Yes,"HIDScrollCountIgnoreMomentumScrolls"=Yes,"HIDScrollCountMinDeltaToSustain"=20,"HIDScrollCountMax"=2000,"HIDScrollCountMaxTimeDeltaBetween"=600,"HIDScrollCountMaxTimeDeltaToSustain"=250}
+    | |     "PrimaryUsage" = 23
+    | |     "CursorState" = {}
+    | |     "HIDPowerOnDelayNS" = 500000000
+    | |     "IOGeneralInterest" = "IOCommand is not serializable"
+    | |     "PrimaryUsagePage" = 65280
+    | |     "HIDScrollCountMinDeltaToStart" = 30
+    | |     "HIDScrollCountMaxTimeDeltaToSustain" = 250
+    | |     "IOReportLegend" = ({"IOReportGroupName"="Cursor","IOReportChannels"=((4860917212932887663,64426082307,"Cursor Total Latency")),"IOReportChannelInfo"={"IOReportChannelConfig"=<6400000000000000000000000a000000204e0000000000000100000005000000>,"IOReportChannelUnit"=72058113728970752},"IOReportSubGroupName"="Total"},{"IOReportGroupName"="Cursor","IOReportChannels"=((4860917212932884338,64426082307,"Cursor Graphics Latency")),"IOReportChannelInfo"={"IOReportChannelConfig"=<6400000000000000000000000a000000204e0000000000000100000005000000>,"IOReportChannelUnit"=72058113728970752},"IOReportSubGroupName"="Graphics"})
+    | |     "HIDParameters" = {"HIDMouseKeysOptionToggles"=0,"JitterNoClick"=1,"ActuateDetents"=1,"Dragging"=0,"HIDSlowKeysDelay"=0,"JitterNoMove"=1,"TrackpadThreeFingerHorizSwipeGesture"=2,"HIDInitialKeyRepeat"=500000000,"TrackpadThreeFingerDrag"=No,"HIDPointerAcceleration"=45056,"UserPreferences"=Yes,"HIDDefaultParameters"=Yes,"TrackpadHorizScroll"=1,"HIDF12EjectDelay"=250,"TrackpadFourFingerVertSwipeGesture"=2,"TrackpadTwoFingerFromRightEdgeSwipeGesture"=3,"USBMouseStopsTrackpad"=0,"TrackpadThreeFingerTapGesture"=0,"MouseOneFingerDoubleTapGesture"=0,"HIDScrollZoomModifierMask"=0,"TrackpadScroll"=Yes,"HIDUseLinearScalingMouseAcceleration"=0,"Trackpad Jitter Milliseconds"=192,"HIDPointerButtonMode"=2,"HIDKeyboardModifierMappingPairs"=(),"TrackpadFourFingerHorizSwipeGesture"=2,"DragLock"=0,"TwofingerNoAction"=1,"MouseTwoFingerDoubleTapGesture"=3,"HIDClickTime"=500000000,"SecondClickThreshold"=1,"HIDStickyKeysShiftToggles"=0,"TrackpadHandResting"=Yes,"TrackpadFourFingerPinchGesture"=2,"MouseMomentumScroll"=Yes,"TrackpadFiveFingerPinchGesture"=2,"PalmNoAction Permanent"=1,"MouseButtonMode"="OneButton","TrackpadThreeFingerVertSwipeGesture"=2,"OutsidezoneNoAction When Typing"=1,"ForceSuppressed"=No,"TrackpadCornerSecondaryClick"=0,"MouseButtonDivision"=55,"HIDStickyKeysOn"=0,"HIDStickyKeysDisabled"=0,"EjectDelay"=0,"TrackpadPinch"=1,"FirstClickThreshold"=1,"HIDClickSpace"=(0,0),"PalmNoAction When Typing"=1,"MouseVerticalScroll"=Yes,"version"=1,"MouseHorizontalScroll"=Yes,"TrackpadMomentumScroll"=Yes,"MouseTwoFingerHorizSwipeGesture"=2,"HIDKeyRepeat"=33333333,"TrackpadTwoFingerDoubleTapGesture"=1,"Clicking"=0,"TrackpadRightClick"=Yes,"TrackpadRotate"=1,"Use Panther Settings for W"=0,"HIDScrollAcceleration"=20480,"HIDFKeyMode"=0}
+    | |     "HIDScrollCountMax" = 2000
+    | |   }
+    | |   
+    | +-o IOHIDPowerSourceController  <class IOHIDPowerSourceController, id 0x1000006d8, !registered, !matched, active, busy 0, retain 5>
+    | +-o IONetworkStack  <class IONetworkStack, id 0x1000006da, registered, matched, active, busy 0 (1 ms), retain 20>
+    | +-o IOSurfaceRoot  <class IOSurfaceRoot, id 0x1000006db, registered, matched, active, busy 0 (3993 ms), retain 324>
+    | +-o AppleFairplayTextCrypter  <class AppleFairplayTextCrypter, id 0x1000006dc, !registered, !matched, active, busy 0, retain 5>
+    | +-o com_apple_filesystems_apfs  <class com_apple_filesystems_apfs, id 0x1000006de, !registered, !matched, active, busy 0, retain 4>
+    | +-o com_apple_filesystems_lifs  <class com_apple_filesystems_lifs, id 0x1000006df, registered, matched, active, busy 0 (17 ms), retain 5>
+    | +-o com_apple_filesystems_nfs  <class com_apple_filesystems_nfs, id 0x1000006e0, !registered, !matched, active, busy 0, retain 4>
+    | +-o AppleBSDKextStarterTMPFS  <class AppleBSDKextStarter, id 0x1000006e1, !registered, !matched, active, busy 0, retain 4>
+    | +-o AppleBSDKextStarterVPN  <class AppleBSDKextStarter, id 0x1000006e2, !registered, !matched, active, busy 0, retain 4>
+    | +-o IOAVBNub  <class IOAVBNub, id 0x100000a6e, registered, matched, active, busy 0 (5 ms), retain 5>
+    | +-o IOAVBValidate  <class IOAVBValidate, id 0x100000a6f, registered, matched, active, busy 0 (0 ms), retain 5>
+    | +-o AppleSCSISubsystemGlobals  <class AppleSCSISubsystemGlobals, id 0x100000e8a, registered, matched, active, busy 0 (0 ms), retain 6>
+    +-o IOUserResources  <class IOUserResources, id 0x100000281, registered, matched, active, busy 0 (3456 ms), retain 10>
+    | +-o org_pqrs_Karabiner_DriverKit_VirtualHIDDeviceRoot  <class IOUserService, id 0x10000102b, registered, matched, active, busy 0 (3193 ms), retain 10>
+    | +-o IOUserDockChannelSerial  <class IOUserService, id 0x10000102c, registered, matched, active, busy 0 (2 ms), retain 8>
+    +-o IOUserServer(com.apple.driverkit.AppleUserHIDDrivers-0x100001033)  <class IOUserServer, id 0x10000106e, registered, matched, active, busy 0 (0 ms), retain 19>
+    +-o IOUserServer(com.apple.bcmwlan-0x100000e82)  <class IOUserServer, id 0x100001070, registered, matched, active, busy 0 (0 ms), retain 100>
+    +-o IOUserServer(org.pqrs.Karabiner-DriverKit-VirtualHIDDevice-0x10000102b)  <class IOUserServer, id 0x1000010d8, registered, matched, active, busy 0 (0 ms), retain 14>
+    +-o IOUserServer(com.apple.IOUserDockChannelSerial-0x10000102c)  <class IOUserServer, id 0x1000010da, registered, matched, active, busy 0 (0 ms), retain 11>
+    +-o IOUserServer(com.apple.IOUserBluetoothSerialDriver-0x100001505)  <class IOUserServer, id 0x100001506, registered, matched, active, busy 0 (7 ms), retain 14>

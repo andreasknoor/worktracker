@@ -1,0 +1,4 @@
+node_modules/
+dist/
+com.worktracker.today.sdPlugin/bin/
+com.worktracker.today.sdPlugin/logs/

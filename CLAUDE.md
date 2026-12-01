@@ -27,6 +27,9 @@ Mac tracker      ─┘                                                   │
   served by Vercel and talking to the API via `fetch()`. Password-protected.
 - **`mac-tracker/`** — native Swift/AppKit menu-bar app. Buildable and testable on
   macOS only.
+- **`streamdeck-plugin/`** — Elgato Stream Deck plugin (macOS, Node/TypeScript,
+  standalone npm project outside the root workspace): one key showing today's
+  work time from `GET /api/widget/today`. See `streamdeck-plugin/README.md`.
 - **`windows-tracker/`** — native .NET/WinForms tray app. `Core` (config
   persistence, activity queue, HTTP client, idle/poll decision) is
   platform-independent and built/tested cross-platform; the `App` shell
@@ -73,6 +76,14 @@ swift test    # requires the full Xcode toolchain's XCTest.framework; if
                # CFBundleIdentifier and the menu-bar icon often fails to render;
                # the script switches to the Xcode toolchain by itself when
                # `xcode-select -p` points at CommandLineTools
+```
+
+Stream Deck plugin (run from `streamdeck-plugin/`; needs `npm i -g @elgato/cli`
+for build/pack):
+
+```sh
+npm ci && npm run typecheck && npm test
+./build-plugin.sh   # build, validate, pack → dist/com.worktracker.today.streamDeckPlugin
 ```
 
 Windows tracker (run from `windows-tracker/`):
@@ -222,7 +233,9 @@ component. **Only bump the major number** (`1.x` → `2.0`, resetting minor to
 `0`) when the user explicitly asks for a major-version bump. Keep
 `package.json`, `src/server/config.ts`'s `APP_VERSION`, and
 `windows-tracker/src/WorkTrackerTracker.App/AppVersion.cs`'s `Current`
-(shown in the Windows tracker's Settings dialog) all equal — they're
+(shown in the Windows tracker's Settings dialog) and the Stream Deck plugin's
+`streamdeck-plugin/com.worktracker.today.sdPlugin/manifest.json` `Version`
+(four-part, `x.y.0.0`) and `streamdeck-plugin/package.json` all equal — they're
 separate constants (not one shared import) because each runs in an
 independent build (`src/server/*.ts` in Vercel's per-file Node Function
 build without a guaranteed working-directory-relative read of
@@ -242,7 +255,8 @@ parentheses, e.g. `Label the overview's 8h line as a work target (v1.28)`.
 - **CI** (`.github/workflows/`): `node.yml` runs `npm ci && npm run build &&
   npm run typecheck && npm test` on every push/PR; `mac-tracker.yml` runs
   `swift build`/`swift test` on macOS, and `windows-tracker.yml` runs
-  `dotnet test` for `WorkTrackerTracker.Core` only — both path-filtered to their
+  `dotnet test` for `WorkTrackerTracker.Core` only, and `streamdeck-plugin.yml`
+  runs typecheck, tests and build for the plugin — all path-filtered to their
   own directory. There is no linter or formatter in this project; typecheck plus
   the vitest suite are the whole gate.
 

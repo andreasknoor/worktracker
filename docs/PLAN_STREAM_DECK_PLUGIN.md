@@ -1,6 +1,6 @@
 # Plan: Stream Deck plugin "Today"
 
-Status: plan final, not implemented. Visual prototype (all four variants
+Status: implemented (server v1.33, plugin v1.34); Windows is out of scope. Visual prototype (all four variants
 that were considered, with the chosen one marked):
 https://claude.ai/artifact/PkbGGU4Ld8N4GTouaPrFoM
 

@@ -1,0 +1,22 @@
+<!DOCTYPE html>
+<html>
+<head lang="en">
+	<meta charset="utf-8" />
+	<title>WorkTracker</title>
+	<script src="https://sdpi-components.dev/releases/v4/sdpi-components.js"></script>
+</head>
+<body>
+	<sdpi-item label="Server URL">
+		<sdpi-textfield global setting="serverUrl" placeholder="https://your-app.vercel.app"></sdpi-textfield>
+	</sdpi-item>
+	<sdpi-item label="Widget token">
+		<sdpi-password global setting="token"></sdpi-password>
+	</sdpi-item>
+	<sdpi-item label="Daily target (h)">
+		<sdpi-range global setting="targetHours" min="1" max="16" step="0.5" default="8" showlabels></sdpi-range>
+	</sdpi-item>
+	<sdpi-item label="Refresh (s)">
+		<sdpi-range global setting="intervalSeconds" min="15" max="900" step="15" default="60" showlabels></sdpi-range>
+	</sdpi-item>
+</body>
+</html>

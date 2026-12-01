@@ -1,0 +1,44 @@
+{
+	"$schema": "https://schemas.elgato.com/streamdeck/plugins/manifest.json",
+	"Actions": [
+		{
+			"Name": "Today",
+			"UUID": "com.worktracker.today.show",
+			"Icon": "imgs/actions/today",
+			"Tooltip": "Shows today's tracked work time.",
+			"Controllers": [
+				"Keypad"
+			],
+			"States": [
+				{
+					"Image": "imgs/actions/today-key",
+					"TitleAlignment": "middle",
+					"ShowTitle": false
+				}
+			],
+			"PropertyInspectorPath": "ui/today.html"
+		}
+	],
+	"Author": "Andreas Knoor",
+	"CodePath": "bin/plugin.js",
+	"Description": "Shows today's tracked WorkTracker work time on a key.",
+	"Icon": "imgs/plugin-icon",
+	"Category": "WorkTracker",
+	"CategoryIcon": "imgs/category-icon",
+	"Name": "WorkTracker",
+	"Nodejs": {
+		"Version": "24"
+	},
+	"OS": [
+		{
+			"Platform": "mac",
+			"MinimumVersion": "13"
+		}
+	],
+	"UUID": "com.worktracker.today",
+	"Version": "1.34.0.0",
+	"SDKVersion": 3,
+	"Software": {
+		"MinimumVersion": "7.1"
+	}
+}
