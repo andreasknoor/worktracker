@@ -29,6 +29,7 @@ import {
   hashApiKey,
   verifyDashboardPassword,
   verifySessionToken,
+  verifyWidgetToken,
 } from "./auth.js";
 import { APP_VERSION, appTimeZone, isProduction } from "./config.js";
 import type { ActivityEventsRepository, Device, DevicesRepository, SettingsRepository } from "./repositories/types.js";
@@ -344,6 +345,51 @@ export function createApp(deps: AppDependencies): Hono {
   app.use("/api/events", requireDeviceKey);
   app.use("/api/tracker", requireDeviceKey);
   app.use("/api/tracker/*", requireDeviceKey);
+
+  // Read-only widget API (Stream Deck plugin). Authenticates with the shared
+  // `WIDGET_API_TOKEN` instead of a dashboard session or device key, and sits
+  // outside every dashboard-gated prefix. Registered in both forms for the
+  // same glued-wildcard reason as above. With no token configured, every
+  // request is rejected.
+  const requireWidgetToken = async (c: Context, next: Next) => {
+    const authHeader = c.req.header("Authorization");
+    const token = authHeader?.startsWith("Bearer ") ? authHeader.slice("Bearer ".length) : undefined;
+    if (!verifyWidgetToken(token)) return c.json({ error: "Unauthorized" }, 401);
+    await next();
+  };
+
+  app.use("/api/widget", requireWidgetToken);
+  app.use("/api/widget/*", requireWidgetToken);
+
+  // ---------- Widget ----------
+
+  app.get("/api/widget/today", async (c) => {
+    const nowMs = now();
+    const todayKey = dateKeyInZone(nowMs, timeZone);
+    // Same buffered window as /api/stats/live, so a still-running session is
+    // fully captured; but work-classified only, so the total matches the
+    // dashboard's `?workType=work` numbers.
+    const bufferedStart = Date.parse(addDays(todayKey, -1) + "T00:00:00Z");
+    const sessions = await getClassifiedSessionsInRange(
+      deps.devices,
+      deps.events,
+      bufferedStart,
+      nowMs + 1,
+      timeZone,
+      "work",
+    );
+
+    const devices = await deps.devices.list();
+    const maxIdleThresholdMs = Math.max(30 * 60_000, ...devices.map((d) => d.idleThresholdMinutes * 60_000));
+    const live = liveView(sessions, nowMs, maxIdleThresholdMs, timeZone);
+
+    return c.json({
+      date: todayKey,
+      workSeconds: live.todayWorkedTimeMs / 1000,
+      isActive: live.isActive,
+      currentSessionSeconds: live.currentSessionMs / 1000,
+    });
+  });
 
   // ---------- Stats ----------
 

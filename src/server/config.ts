@@ -12,7 +12,7 @@
  * 1.2 -> ...); a major bump (-> 2.0, resetting minor to 0) only happens when
  * explicitly requested.
  */
-export const APP_VERSION = "1.32";
+export const APP_VERSION = "1.33";
 
 /**
  * IANA time zone used for every day-boundary computation ("today", midnight
@@ -27,6 +27,16 @@ export function appTimeZone(): string {
 /** Shared dashboard password. Required in production; unset only in local dev/test. */
 export function dashboardPassword(): string | undefined {
   return process.env.DASHBOARD_PASSWORD;
+}
+
+/**
+ * Shared bearer token for the read-only widget API (`/api/widget/*`, used by
+ * the Stream Deck plugin). Unset or empty means the widget API is disabled:
+ * every request is rejected.
+ */
+export function widgetApiToken(): string | undefined {
+  const token = process.env.WIDGET_API_TOKEN;
+  return token ? token : undefined;
 }
 
 /** Secret used to HMAC-sign the dashboard session cookie. */

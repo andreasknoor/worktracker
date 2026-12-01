@@ -109,6 +109,31 @@ Anchors the "All time" range filter.
 { "date": "2025-11-03" }   // or { "date": null } if nothing tracked yet
 ```
 
+## Widget endpoint
+
+Read-only summary for external display widgets (the Stream Deck plugin).
+Authenticated with a shared bearer token from the `WIDGET_API_TOKEN`
+environment variable, **not** with the dashboard session or a device key; the
+token opens nothing else. If the variable is unset or empty, every request is
+answered with `401` (endpoint disabled). The `/api/widget` prefix lies outside
+every dashboard-gated prefix.
+
+### `GET /api/widget/today`
+```
+Authorization: Bearer <WIDGET_API_TOKEN>
+```
+```json
+{ "date": "2026-03-09", "workSeconds": 20520, "isActive": true, "currentSessionSeconds": 1830 }
+```
+- `date`: today in `APP_TIME_ZONE`.
+- `workSeconds`: today's **work-classified** time merged across all devices,
+  the same number the stats endpoints report for today with `?workType=work`.
+- `isActive` / `currentSessionSeconds`: as in `/api/stats/live`, but over the
+  work-only sessions. `classifySlices` cuts sessions at work-type/mode
+  changes, so `currentSessionSeconds` restarts at such a cut.
+- `401` for a missing, wrong or unconfigured token, a dashboard session
+  cookie without the token, and a device API key.
+
 ## Settings endpoints
 
 **Deviation from the original design** (see `docs/IMPLEMENTATION_NOTES.md`):

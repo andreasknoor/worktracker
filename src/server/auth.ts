@@ -1,5 +1,5 @@
 import { createHash, createHmac, randomBytes, timingSafeEqual } from "node:crypto";
-import { dashboardPassword, dashboardSessionSecret } from "./config.js";
+import { dashboardPassword, dashboardSessionSecret, widgetApiToken } from "./config.js";
 
 const API_KEY_PREFIX = "wtk_live_";
 export const DASHBOARD_SESSION_COOKIE = "wtk_session";
@@ -33,6 +33,21 @@ export function verifyDashboardPassword(submitted: string): boolean {
   const a = Buffer.from(submitted);
   const b = Buffer.from(expected);
   if (a.length !== b.length) return false;
+  return timingSafeEqual(a, b);
+}
+
+/**
+ * Checks the bearer token of the read-only widget API against
+ * `WIDGET_API_TOKEN`. Both sides are hashed first so `timingSafeEqual` sees
+ * equal-length inputs and the token's length doesn't leak. Returns false when
+ * no token is configured, which disables the endpoint.
+ */
+export function verifyWidgetToken(submitted: string | undefined): boolean {
+  const expected = widgetApiToken();
+  if (!expected || !submitted) return false;
+
+  const a = createHash("sha256").update(submitted).digest();
+  const b = createHash("sha256").update(expected).digest();
   return timingSafeEqual(a, b);
 }
 

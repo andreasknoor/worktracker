@@ -181,6 +181,13 @@ tray shell) has never been run outside Windows — see
   key), each queue entry carries its work type, and a request never mixes
   two. `TrackingModeController` only mirrors the server mode for the menu
   label. See `docs/PLAN_TRACKER_LOCAL_WORK_TYPE.md`.
+- **Widget API for the Stream Deck plugin.** `GET /api/widget/today` is
+  guarded by `requireWidgetToken` (shared `WIDGET_API_TOKEN` env var, sha256 +
+  `timingSafeEqual`; unset = every request `401`), registered on **both**
+  `/api/widget` and `/api/widget/*`. The prefix is deliberately outside the
+  dashboard-gated ones and is not `/api/status` (one letter from the gated
+  `/api/stats`). The token grants only this read. Plan:
+  `docs/PLAN_STREAM_DECK_PLUGIN.md`.
 - **Two-step device deletion.** `DELETE /api/devices/:id` soft-revokes
   (unchanged); `DELETE /api/devices/:id?permanent=true` hard-deletes the row,
   but only once already revoked (a safety gate, not a data-integrity
