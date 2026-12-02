@@ -56,6 +56,8 @@ instant, works offline (each queued event carries the setting it was
 captured under), survives restarts, and never changes time already tracked.
 The dashboard's mode only applies while this is on "As defined on server".
 
+**Open Dashboard** (v1.42) opens the configured server URL in the default browser.
+
 **Meetings** (v1.41): talking produces no keyboard or mouse input, so two
 other signals count as activity. *Calls*: while Teams or a browser (for Teams
 in the browser) has the microphone open, the tracker records activity as usual.

@@ -67,6 +67,17 @@ final class ConfigTests: XCTestCase {
         XCTAssertEqual(loaded.workTypeSetting, .server)
     }
 
+    func test_dashboardURL_isTheServerURL_onlyIfItIsAWebAddress() {
+        func url(_ server: String) -> String? {
+            TrackerConfig(serverBaseURL: server, apiKey: "", pollIntervalSeconds: 30).dashboardURL?.absoluteString
+        }
+        XCTAssertEqual(url("https://x.example"), "https://x.example")
+        XCTAssertEqual(url("http://localhost:3000"), "http://localhost:3000")
+        XCTAssertNil(url(""))
+        XCTAssertNil(url("x.example"))
+        XCTAssertNil(url("file:///etc"))
+    }
+
     func test_save_createsIntermediateDirectories() throws {
         try ConfigStore.save(.empty, to: tempURL)
 

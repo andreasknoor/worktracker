@@ -19,6 +19,14 @@ struct TrackerConfig: Codable, Equatable {
     var isConfigured: Bool {
         !serverBaseURL.isEmpty && !apiKey.isEmpty
     }
+
+    /// The server also serves the dashboard, at its root. nil unless the
+    /// server URL is a web address.
+    var dashboardURL: URL? {
+        guard let url = URL(string: serverBaseURL), let scheme = url.scheme?.lowercased(),
+              ["http", "https"].contains(scheme), url.host?.isEmpty == false else { return nil }
+        return url
+    }
 }
 
 extension TrackerConfig {

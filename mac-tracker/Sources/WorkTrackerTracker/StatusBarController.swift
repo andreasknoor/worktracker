@@ -16,6 +16,7 @@ final class StatusBarController {
     private let aiToolMenuItem: NSMenuItem
     private let aiToolErrorMenuItem: NSMenuItem
     private var trackingModeItems: [WorkTypeSetting: NSMenuItem] = [:]
+    private let openDashboardItem = NSMenuItem(title: "Open Dashboard", action: nil, keyEquivalent: "d")
     private let meetingMenuItem = NSMenuItem(title: "Meeting", action: nil, keyEquivalent: "")
     private let endMeetingItem = NSMenuItem(title: "End meeting now", action: nil, keyEquivalent: "")
     private let detectCallsItem = NSMenuItem(title: "Count Teams/browser calls automatically", action: nil, keyEquivalent: "")
@@ -124,6 +125,10 @@ final class StatusBarController {
         menu.addItem(aiMenuItem)
         menu.addItem(.separator())
 
+        openDashboardItem.target = self
+        openDashboardItem.action = #selector(openDashboard)
+        menu.addItem(openDashboardItem)
+
         let settingsItem = NSMenuItem(title: "Settings…", action: #selector(openSettings), keyEquivalent: ",")
         settingsItem.target = self
         menu.addItem(settingsItem)
@@ -190,6 +195,8 @@ final class StatusBarController {
             lastKnownSyncAt = lastSuccessfulSyncAt
         }
 
+        openDashboardItem.isHidden = currentConfig.dashboardURL == nil
+
         if !currentConfig.isConfigured {
             statusMenuItem.title = "Not configured — open Settings…"
         } else {
@@ -205,6 +212,11 @@ final class StatusBarController {
             systemSymbolName: isActive ? "stopwatch.fill" : "stopwatch",
             accessibilityDescription: "WorkTracker"
         )
+    }
+
+    @objc private func openDashboard() {
+        guard let url = currentConfig.dashboardURL else { return }
+        NSWorkspace.shared.open(url)
     }
 
     @objc private func openSettings() {
