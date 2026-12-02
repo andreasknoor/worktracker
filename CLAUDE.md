@@ -213,7 +213,7 @@ tray shell) has never been run outside Windows — see
   drop the API key). Claude Code time = fresh hook heartbeat file + a host app
   in front.
   Dashboard (v1.38): two persisted toggles, "AI overlay" (`?aiOverlay=true`, KPI tile, per-tool
-  card, inner bar, timeline strip) and "AI time only" (`?aiOnly=true`), both added in
+  card, neutral lane beside the bars/timeline tracks, never on them) and "AI time only" (`?aiOnly=true`), both added in
   `withStatsParams`; the target-balance and rhythm fetches deliberately ignore them. The
   list editor is the sparkles modal (`/api/settings/ai-tracking`).
 - **Meetings count as activity (v1.41, Mac tracker only).** `MeetingDetection.swift`:

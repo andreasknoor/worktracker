@@ -25,9 +25,9 @@
      var() references, they follow the dark-theme --series-* redefinitions. */
   --work:           var(--series-1);
   --leisure:        var(--series-2);
-  /* AI-tool time overlay (v1.38): the purple slot, drawn as a narrow inner
-     bar / strip on top of the work-type colors, never as a session type. */
-  --ai:             var(--series-7);
+  /* AI-tool time overlay: neutral ink in its own lane beside the bars (v1.44),
+     never on top of the work-type colors and never a session type. */
+  --ai:             var(--text-primary);
   --status-good:    #0ca30c;
   --status-warning: #fab219;
   --status-serious: #ec835a;
@@ -617,7 +617,7 @@ table.data-table td.num, table.data-table th.num {
   border-radius: 3px;
   flex: none;
 }
-.swatch-ai { background: var(--ai); }
+.legend-item .swatch-ai { width: 4px; height: 12px; border-radius: 2px; background: var(--ai); }
 .ai-bar { fill: var(--ai); pointer-events: none; }
 .timeline-ai { fill: var(--ai); cursor: pointer; }
 .ai-tool-row { display: grid; grid-template-columns: 130px 1fr 80px; gap: 10px; align-items: center; padding: 6px 0; font-size: 13px; }

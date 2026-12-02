@@ -644,7 +644,12 @@
     // Bars get thinner as more days share the same width (up to 24px for a week,
     // narrower for a 28-31 day month) — always leaving visible air between bars.
     // Narrower still when a ghost bar for the previous period shares the slot.
-    const barW = Math.min(24, slotW * (compareOn ? 0.5 : 0.65));
+    // The AI lane (if any) sits right of the current bar, on the chart surface.
+    const aiLane = state.aiOverlay && days.some(d => d.aiHours > 0);
+    const aiW = isMonth ? 4 : 8;
+    const aiSpace = aiLane ? aiW + 2 : 0;
+    const barW = Math.min(24, slotW * (compareOn ? 0.5 : 0.65),
+      aiLane ? (slotW - aiSpace - (compareOn ? 8 : 4)) / (compareOn ? 2 : 1) : Infinity);
 
     function yFor(h) { return padT + plotH - (h / maxHours) * plotH; }
 
@@ -679,7 +684,7 @@
 
     days.forEach((d, i) => {
       const cx = padL + slotW * i + slotW / 2;
-      const x = cx - barW / 2 + compareOffset;
+      const x = cx - barW / 2 + compareOffset - aiSpace / 2;
       const h = (d.hours / maxHours) * plotH;
       const y = baseY - h;
       const r = Math.min(4, h);
@@ -689,7 +694,7 @@
       if (cmp && cmp.hours > 0) {
         const ch = (cmp.hours / maxHours) * plotH;
         const cy = baseY - ch;
-        const gx = cx - barW / 2 - compareOffset;
+        const gx = cx - barW / 2 - compareOffset - aiSpace / 2;
         parts.push('<rect class="bar-compare" x="' + gx.toFixed(1) + '" y="' + cy.toFixed(1) + '" width="' + barW.toFixed(1) + '" height="' + Math.max(ch, 1).toFixed(1) + '" rx="3"></rect>');
       }
 
@@ -724,13 +729,13 @@
         });
       }
 
-      // AI overlay: a narrow inner bar from the baseline, always a subset of the
-      // day's tracked time (the server clips it to sessions).
-      if (state.aiOverlay && d.aiHours > 0) {
+      // AI overlay: its own lane beside the bar, from the baseline, always a subset
+      // of the day's tracked time (the server clips it to sessions). Not drawn on
+      // the bar: no color contrasts with both work-type fills in both themes.
+      if (aiLane && d.aiHours > 0) {
         const ah = Math.min(h, (d.aiHours / maxHours) * plotH);
-        const aw = Math.max(3, barW * 0.35);
-        parts.push('<rect class="ai-bar" x="' + (x + (barW - aw) / 2).toFixed(1) + '" y="' + (baseY - ah).toFixed(1) +
-          '" width="' + aw.toFixed(1) + '" height="' + Math.max(ah, 1).toFixed(1) + '" rx="2"></rect>');
+        parts.push('<rect class="ai-bar" x="' + (x + barW + 2).toFixed(1) + '" y="' + (baseY - ah).toFixed(1) +
+          '" width="' + aiW.toFixed(1) + '" height="' + Math.max(ah, 1).toFixed(1) + '" rx="2"></rect>');
       }
 
       // In month mode, only label every `labelEvery`-th day (same downsampling
@@ -1108,6 +1113,8 @@
 
     const slotW = plotW / 7;
     const trackW = Math.min(48, slotW * 0.55);
+    const aiLane = state.aiOverlay && days.some(d => d.aiSegments.length > 0);
+    const aiW = 10, aiGap = 3;
 
     // "Core hours only" crops the y-axis to [coreHoursStart - 1h, coreHoursEnd + 1h]
     // instead of the full day, clamped to the day's own [0, 24h] bounds. Activity
@@ -1145,7 +1152,7 @@
 
     days.forEach((d, i) => {
       const cx = padL + slotW * i + slotW / 2;
-      const x = cx - trackW / 2;
+      const x = cx - trackW / 2 - (aiLane ? (aiW + aiGap) / 2 : 0);
       const todayFlag = startOfDay(d.date).getTime() === today.getTime();
 
       // The visible-range track (idle time), with work segments layered on top.
@@ -1171,9 +1178,8 @@
         );
       });
 
-      // AI strip: a thin purple band along the right edge of the day track.
-      if (state.aiOverlay) {
-        const aiW = Math.max(4, trackW * 0.14);
+      // AI lane: right of the day track, so it never sits on a work-type color.
+      if (aiLane) {
         d.aiSegments.forEach((seg, aiIdx) => {
           const visStart = Math.max(seg.startMinutes, rangeStart);
           const visEnd = Math.min(seg.endMinutes, rangeEnd);
@@ -1181,8 +1187,8 @@
           const aiY = yForMinute(visStart);
           const aiH = yForMinute(visEnd) - aiY;
           if (aiH <= 0) return;
-          parts.push('<rect class="timeline-ai" tabindex="0" data-day-idx="' + i + '" data-ai-idx="' + aiIdx + '" x="' + (x + trackW - aiW - 2).toFixed(1) +
-            '" y="' + aiY.toFixed(1) + '" width="' + aiW.toFixed(1) + '" height="' + aiH.toFixed(1) + '" rx="2"></rect>');
+          parts.push('<rect class="timeline-ai" tabindex="0" data-day-idx="' + i + '" data-ai-idx="' + aiIdx + '" x="' + (x + trackW + aiGap).toFixed(1) +
+            '" y="' + aiY.toFixed(1) + '" width="' + aiW.toFixed(1) + '" height="' + Math.max(aiH, 2).toFixed(1) + '" rx="2"></rect>');
         });
       }
 
