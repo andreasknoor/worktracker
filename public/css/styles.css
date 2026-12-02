@@ -626,7 +626,28 @@ table.data-table td.num, table.data-table th.num {
 .ai-tool-row .num { text-align: right; color: var(--text-secondary); }
 .ai-placeholder { color: var(--text-muted); font-size: 13px; padding: 8px 0; }
 .ai-app-row { display: grid; grid-template-columns: 130px 1fr 32px; gap: 10px; align-items: center; padding: 8px 0; border-top: 1px solid var(--gridline); font-size: 13px; }
-.chip { display: inline-block; font-size: 12px; background: var(--gridline); border-radius: 6px; padding: 2px 8px; margin: 2px 4px 2px 0; }
+#aiToolsOverlay .modal {
+  width: 640px; max-width: 100%;
+  max-height: calc(100vh - 48px);
+  overflow-y: auto;
+  box-sizing: border-box;
+}
+#aiToolsOverlay .field-row { flex-wrap: wrap; }
+#aiToolsOverlay input[type="text"],
+#aiToolsOverlay input[type="number"] {
+  flex: 1 1 160px; min-width: 0;
+  padding: 8px 10px;
+  border-radius: 8px;
+  border: 1px solid var(--border);
+  background: var(--page-plane);
+  color: var(--text-primary);
+  font-family: var(--font-sans);
+  font-size: 14px;
+}
+#aiToolsOverlay input[type="number"] { flex: 0 0 90px; }
+#aiToolsOverlay .field > label { font-size: 13px; }
+#aiToolsOverlay .hint { line-height: 1.5; }
+.chip { white-space: nowrap; display: inline-block; font-size: 12px; background: var(--gridline); border-radius: 6px; padding: 2px 8px; margin: 2px 4px 2px 0; }
 .chip.mono { font-family: ui-monospace, Menlo, monospace; }
 .chip button { all: unset; cursor: pointer; margin-left: 6px; color: var(--text-secondary); }
 .swatch-work { background: var(--work); }
@@ -843,3 +864,4 @@ footer.notes {
     max-width: 360px;
   }
 }
+.ai-app-row .icon-btn { width: 28px; height: 28px; }
