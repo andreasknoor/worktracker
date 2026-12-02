@@ -42,6 +42,6 @@ export function toViewModel(state: State, settings: PluginSettings, localDate: s
   return {
     kind: "ring",
     offline,
-    view: { sec: last?.workSeconds ?? 0, target, active: !offline && (last?.isActive ?? false) },
+    view: { sec: last?.workSeconds ?? 0, target, active: !offline && (last?.isActive ?? false), aiSec: last?.aiSeconds ?? 0 },
   };
 }

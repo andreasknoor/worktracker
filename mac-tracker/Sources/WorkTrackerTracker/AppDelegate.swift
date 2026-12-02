@@ -75,6 +75,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             }
         }
 
+        statusBarController.onMarkFrontmostAppAsAITool = { [weak self] in self?.markFrontmostAppAsAITool() }
+        statusBarController.onInstallClaudeCodeHook = { [weak self] in self?.installClaudeCodeHook() }
+
         applyConfig(config)
     }
 
@@ -234,6 +237,71 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         config.workTypeSetting = setting
         try? ConfigStore.save(config, to: configFileURL)
         refreshTrackingModeMenu()
+    }
+
+    /// Opening the menu doesn't change which app is in front (this is a
+    /// menu-bar-only app), so the frontmost app is the one the user was in.
+    /// Only an explicit confirmation sends its name and bundle id to the server.
+    private func markFrontmostAppAsAITool() {
+        guard config.isConfigured else { return showAlert("Not configured", "Open Settings… first.") }
+        guard let app = NSWorkspace.shared.frontmostApplication,
+              let bundleId = app.bundleIdentifier,
+              bundleId != Bundle.main.bundleIdentifier else {
+            return showAlert("No app to mark", "Switch to the app you want to count as an AI tool, then choose this again.")
+        }
+        let name = app.localizedName ?? bundleId
+        let alert = NSAlert()
+        alert.messageText = "Count \(name) as an AI tool?"
+        alert.informativeText =
+            "Time with \(name) in front will show up as AI time. Its name and bundle id (\(bundleId)) are added to your AI tool list on the server; edit or remove it in the dashboard."
+        alert.addButton(withTitle: "Add")
+        alert.addButton(withTitle: "Cancel")
+        NSApp.activate(ignoringOtherApps: true)
+        guard alert.runModal() == .alertFirstButtonReturn else { return }
+
+        let client = apiClient
+        let serverBaseURL = config.serverBaseURL
+        let apiKey = config.apiKey
+        Task {
+            do {
+                let updated = try await client.addAIApp(name: name, bundleId: bundleId, serverBaseURL: serverBaseURL, apiKey: apiKey)
+                await MainActor.run {
+                    self.aiTracker.config = updated
+                    try? AIConfigStore.save(updated, to: self.aiConfigFileURL)
+                    self.refreshAIMenu()
+                    self.showAlert("Added", "\(name) now counts as an AI tool.")
+                }
+            } catch APIClientError.requestFailed(statusCode: 409) {
+                await MainActor.run { self.showAlert("Already listed", "\(bundleId) belongs to another app on your AI tool list.") }
+            } catch {
+                await MainActor.run { self.showAlert("Could not add the app", "The server didn't accept it: \(error.localizedDescription)") }
+            }
+        }
+    }
+
+    private func installClaudeCodeHook() {
+        do {
+            switch try ClaudeCodeHookInstaller.install() {
+            case .alreadyInstalled:
+                showAlert("Already installed", "The Claude Code hooks are already in ~/.claude/settings.json.")
+            case .installed(_, let backup):
+                showAlert(
+                    "Hooks installed",
+                    "Restart running Claude Code sessions so they pick them up."
+                        + (backup.map { "\n\nThe old settings were saved as \($0.lastPathComponent)." } ?? "")
+                )
+            }
+        } catch {
+            showAlert("Could not install the hooks", error.localizedDescription)
+        }
+    }
+
+    private func showAlert(_ title: String, _ message: String) {
+        let alert = NSAlert()
+        alert.messageText = title
+        alert.informativeText = message
+        NSApp.activate(ignoringOtherApps: true)
+        alert.runModal()
     }
 
     private func refreshAIConfig() {

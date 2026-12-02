@@ -12,12 +12,14 @@ export interface RingView {
   target: number;
   /** Whether a work session is running right now. */
   active: boolean;
+  /** Today's time in AI tools in seconds; 0 or absent hides the line. */
+  aiSec?: number;
 }
 
 const FONT = "-apple-system, 'SF Pro Display', 'Helvetica Neue', Arial, sans-serif";
-type Palette = { fg: string; muted: string; work: string; track: string; good: string; over: string; sep: string };
-const LIVE: Palette = { fg: "#ffffff", muted: "#8d939c", work: "#3987e5", track: "#1b2532", good: "#34c26a", over: "#e5534b", sep: "#000000" };
-const GREY: Palette = { fg: "#8a8a8a", muted: "#5c5c5c", work: "#4a4a4a", track: "#1a1a1a", good: "#6a6a6a", over: "#7a7a7a", sep: "#000000" };
+type Palette = { fg: string; muted: string; work: string; track: string; good: string; over: string; sep: string; ai: string };
+const LIVE: Palette = { fg: "#ffffff", muted: "#8d939c", work: "#3987e5", track: "#1b2532", good: "#34c26a", over: "#e5534b", sep: "#000000", ai: "#9085e9" };
+const GREY: Palette = { fg: "#8a8a8a", muted: "#5c5c5c", work: "#4a4a4a", track: "#1a1a1a", good: "#6a6a6a", over: "#7a7a7a", sep: "#000000", ai: "#5c5c5c" };
 
 export function formatHm(sec: number): string {
   const m = Math.floor(sec / 60);
@@ -59,6 +61,7 @@ export function renderRing(view: RingView, C: Palette = LIVE): string {
     arc(pct, C.work) + arc(overPct, C.over) + seps +
     `<circle cx="72" cy="45" r="4.5" fill="${view.active ? C.good : C.muted}"/>` +
     text(72, 84, time.length > 4 ? 30 : 36, C.fg, time) + sub +
+    (view.aiSec && view.aiSec >= 60 ? text(72, 124, 12, C.ai, "AI " + formatHm(view.aiSec), 600) : "") +
     `</svg>`
   );
 }

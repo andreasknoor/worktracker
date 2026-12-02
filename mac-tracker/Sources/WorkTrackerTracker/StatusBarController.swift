@@ -18,6 +18,8 @@ final class StatusBarController {
     private var trackingModeItems: [WorkTypeSetting: NSMenuItem] = [:]
     var onSettingsSaved: ((TrackerConfig) -> Void)?
     var onWorkTypeSettingSelected: ((WorkTypeSetting) -> Void)?
+    var onMarkFrontmostAppAsAITool: (() -> Void)?
+    var onInstallClaudeCodeHook: (() -> Void)?
 
     private var currentConfig: TrackerConfig
     private var settingsWindowController: SettingsWindowController?
@@ -82,6 +84,19 @@ final class StatusBarController {
         menu.addItem(trackingModeErrorMenuItem)
         menu.addItem(aiToolMenuItem)
         menu.addItem(aiToolErrorMenuItem)
+
+        let aiMenuItem = NSMenuItem(title: "AI tools", action: nil, keyEquivalent: "")
+        let aiMenu = NSMenu()
+        let markItem = NSMenuItem(
+            title: "Mark frontmost app as AI tool…", action: #selector(markFrontmostApp), keyEquivalent: ""
+        )
+        markItem.target = self
+        aiMenu.addItem(markItem)
+        let hookItem = NSMenuItem(title: "Install Claude Code hook…", action: #selector(installHook), keyEquivalent: "")
+        hookItem.target = self
+        aiMenu.addItem(hookItem)
+        aiMenuItem.submenu = aiMenu
+        menu.addItem(aiMenuItem)
         menu.addItem(.separator())
 
         let settingsItem = NSMenuItem(title: "Settings…", action: #selector(openSettings), keyEquivalent: ",")
@@ -120,6 +135,9 @@ final class StatusBarController {
         trackingModeErrorMenuItem.title = "⚠︎ Server ignores the tracking mode (update the server)"
         trackingModeErrorMenuItem.isHidden = !serverIgnoresWorkType
     }
+
+    @objc private func markFrontmostApp() { onMarkFrontmostAppAsAITool?() }
+    @objc private func installHook() { onInstallClaudeCodeHook?() }
 
     @objc private func selectWorkTypeSetting(_ sender: NSMenuItem) {
         guard let raw = sender.representedObject as? String, let setting = WorkTypeSetting(rawValue: raw) else { return }

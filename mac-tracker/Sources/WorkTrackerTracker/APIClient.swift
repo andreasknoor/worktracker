@@ -33,6 +33,17 @@ protocol AIConfigAPIClient {
     func getAIConfig(serverBaseURL: String, apiKey: String) async throws -> AITrackingConfig
 }
 
+/// Adds one app to the server's AI tool list via `POST /api/tracker/ai-apps`.
+protocol AIAppsAPIClient {
+    @discardableResult
+    func addAIApp(name: String, bundleId: String, serverBaseURL: String, apiKey: String) async throws -> AITrackingConfig
+}
+
+private struct AddAIAppBody: Encodable {
+    let name: String
+    let bundleId: String
+}
+
 private struct EventsBatchBody: Encodable {
     let timestamps: [String]
     let workType: WorkType?
@@ -51,7 +62,7 @@ private struct TrackingModeBody: Decodable {
     let trackingMode: String
 }
 
-final class URLSessionEventsAPIClient: EventsAPIClient, TrackingModeAPIClient, AIConfigAPIClient {
+final class URLSessionEventsAPIClient: EventsAPIClient, TrackingModeAPIClient, AIConfigAPIClient, AIAppsAPIClient {
     private let session: URLSession
     private let dateFormatter: ISO8601DateFormatter
 
@@ -106,6 +117,15 @@ final class URLSessionEventsAPIClient: EventsAPIClient, TrackingModeAPIClient, A
 
     func getAIConfig(serverBaseURL: String, apiKey: String) async throws -> AITrackingConfig {
         let data = try await send("GET", path: "api/tracker/ai-config", body: nil, serverBaseURL: serverBaseURL, apiKey: apiKey)
+        guard let config = try? JSONDecoder().decode(AITrackingConfig.self, from: data) else {
+            throw APIClientError.requestFailed(statusCode: -1)
+        }
+        return config
+    }
+
+    func addAIApp(name: String, bundleId: String, serverBaseURL: String, apiKey: String) async throws -> AITrackingConfig {
+        let body = try JSONEncoder().encode(AddAIAppBody(name: name, bundleId: bundleId))
+        let data = try await send("POST", path: "api/tracker/ai-apps", body: body, serverBaseURL: serverBaseURL, apiKey: apiKey)
         guard let config = try? JSONDecoder().decode(AITrackingConfig.self, from: data) else {
             throw APIClientError.requestFailed(statusCode: -1)
         }

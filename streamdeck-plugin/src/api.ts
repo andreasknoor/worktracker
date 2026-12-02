@@ -5,6 +5,8 @@ export interface WidgetToday {
   workSeconds: number;
   isActive: boolean;
   currentSessionSeconds: number;
+  /** Today's time in AI tools (v1.38+ servers; absent on older ones). */
+  aiSeconds?: number;
 }
 
 export type FetchResult = { kind: "ok"; data: WidgetToday } | { kind: "unauthorized" } | { kind: "offline" };
@@ -20,7 +22,8 @@ function isWidgetToday(value: unknown): value is WidgetToday {
     typeof v.date === "string" &&
     typeof v.workSeconds === "number" &&
     typeof v.isActive === "boolean" &&
-    typeof v.currentSessionSeconds === "number"
+    typeof v.currentSessionSeconds === "number" &&
+    (v.aiSeconds === undefined || typeof v.aiSeconds === "number")
   );
 }
 
@@ -36,7 +39,7 @@ export async function fetchToday(
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), timeoutMs);
   try {
-    const response = await fetchFn(`${settings.serverUrl}/api/widget/today`, {
+    const response = await fetchFn(`${settings.serverUrl}/api/widget/today?aiOverlay=true`, {
       headers: { Authorization: `Bearer ${settings.token}` },
       signal: controller.signal,
     });

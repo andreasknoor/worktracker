@@ -88,3 +88,15 @@ describe("view models", () => {
     expect(svg).not.toContain("translate(122 20)");
   });
 });
+
+describe("AI share line", () => {
+  const base = { sec: 5 * H, target: 8 * H, active: true };
+  it("shows today's AI time under the percentage", () => {
+    expect(renderRing({ ...base, aiSec: 90 * 60 })).toContain("AI 1:30");
+  });
+  it("is hidden without AI time (or on an older server)", () => {
+    expect(renderRing(base)).not.toContain("AI ");
+    expect(renderRing({ ...base, aiSec: 0 })).not.toContain("AI ");
+    expect(renderRing({ ...base, aiSec: 30 })).not.toContain("AI ");
+  });
+});

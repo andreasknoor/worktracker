@@ -56,6 +56,13 @@ instant, works offline (each queued event carries the setting it was
 captured under), survives restarts, and never changes time already tracked.
 The dashboard's mode only applies while this is on "As defined on server".
 
+**AI tools menu** (v1.39): "Mark frontmost app as AI tool…" adds the app you
+were just in (name and bundle id) to the server's list after a confirmation;
+this is the only time a bundle id leaves the Mac. "Install Claude Code
+hook…" merges the same heartbeat hooks as `scripts/install-claude-code-hook.sh`
+into `~/.claude/settings.json` (backup first, existing hooks kept, a file it
+can't parse is left alone; restart running Claude Code sessions afterwards).
+
 **AI tools** (v1.36): on every captured event the tracker also stamps which
 AI tool you were working in, so the dashboard can show how much of your time
 was spent in AI tools. The list of apps is maintained in the dashboard and

@@ -6,7 +6,8 @@ overlay and filter toggles, KPI tile, per-tool card, bar/timeline overlay,
 session-log column, live "in <tool>", AI tool list editor behind the sparkles
 button, `aiTool` on `/api/stats/live`, `aiSeconds` on the widget, and
 `POST /api/tracker/ai-apps` for phase 5) in v1.38**, written 2026-12-01
-against v1.34; phase 5 open. Decisions taken on 2026-12-02: the Claude Code
+against v1.34; phase 5 (tracker menu items "Mark frontmost app as AI tool…"
+and "Install Claude Code hook…", AI share on the Stream Deck key) in v1.39. Decisions taken on 2026-12-02: the Claude Code
 heuristic below is good enough; the AI app list lives on the server and is
 edited in the dashboard; the dashboard gets an optional AI **overlay** and a
 separate **"AI time only" filter**.

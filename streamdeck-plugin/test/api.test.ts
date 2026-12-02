@@ -12,7 +12,7 @@ describe("fetchToday", () => {
     const result = await fetchToday(settings, fetchFn);
     expect(result).toEqual({ kind: "ok", data: body });
     const [url, init] = fetchFn.mock.calls[0]!;
-    expect(url).toBe("https://a.app/api/widget/today");
+    expect(url).toBe("https://a.app/api/widget/today?aiOverlay=true");
     expect(init.headers.Authorization).toBe("Bearer tok");
   });
 
@@ -55,5 +55,17 @@ describe("fetchToday", () => {
     } finally {
       vi.useRealTimers();
     }
+  });
+});
+
+describe("fetchToday: aiSeconds", () => {
+  const body = (extra: object) => ({ date: "2026-12-02", workSeconds: 10, isActive: false, currentSessionSeconds: 0, ...extra });
+  const settings = { serverUrl: "https://a.app", token: "t", targetHours: 8 } as never;
+  const respond = (json: unknown) => async () => new Response(JSON.stringify(json), { status: 200 });
+
+  it("accepts a number or nothing, rejects another type", async () => {
+    expect((await fetchToday(settings, respond(body({ aiSeconds: 120 })))).kind).toBe("ok");
+    expect((await fetchToday(settings, respond(body({})))).kind).toBe("ok");
+    expect((await fetchToday(settings, respond(body({ aiSeconds: "x" })))).kind).toBe("offline");
   });
 });

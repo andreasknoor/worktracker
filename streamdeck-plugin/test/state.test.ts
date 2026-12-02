@@ -15,7 +15,7 @@ describe("state", () => {
     expect(toViewModel(s, configured, "2026-03-09")).toEqual({
       kind: "ring",
       offline: false,
-      view: { sec: 20520, target: 8 * 3600, active: true },
+      view: { sec: 20520, target: 8 * 3600, active: true, aiSec: 0 },
     });
   });
 
@@ -36,7 +36,7 @@ describe("state", () => {
     expect(toViewModel(s, configured, "2026-03-09")).toEqual({
       kind: "ring",
       offline: true,
-      view: { sec: 20520, target: 8 * 3600, active: false },
+      view: { sec: 20520, target: 8 * 3600, active: false, aiSec: 0 },
     });
   });
 
@@ -45,7 +45,7 @@ describe("state", () => {
     expect(toViewModel(s, configured, "2026-03-09")).toEqual({
       kind: "ring",
       offline: true,
-      view: { sec: 0, target: 8 * 3600, active: false },
+      view: { sec: 0, target: 8 * 3600, active: false, aiSec: 0 },
     });
   });
 
@@ -60,7 +60,7 @@ describe("state", () => {
     expect(toViewModel(s, configured, "2026-03-10")).toEqual({
       kind: "ring",
       offline: false,
-      view: { sec: 0, target: 8 * 3600, active: false },
+      view: { sec: 0, target: 8 * 3600, active: false, aiSec: 0 },
     });
   });
 
