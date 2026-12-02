@@ -1,5 +1,6 @@
 import { randomUUID } from "node:crypto";
 import type { StampedEvent, TrackingMode, TrackingModeChange, WorkType } from "@worktracker/core";
+import { DEFAULT_AI_TRACKING_CONFIG, type AiTrackingConfig } from "../aiTrackingConfig.js";
 import type {
   ActivityEventsRepository,
   Device,
@@ -139,29 +140,44 @@ export class InMemoryDevicesRepository implements DevicesRepository {
 }
 
 export class InMemoryActivityEventsRepository implements ActivityEventsRepository {
-  private readonly events: { deviceId: string | null; timestampMs: number; workType: WorkType | null }[] = [];
+  private readonly events: {
+    deviceId: string | null;
+    timestampMs: number;
+    workType: WorkType | null;
+    aiTool: string | null;
+  }[] = [];
 
   /**
    * Bulk-loads events without the duplicate check `insertEvents` does
    * (which is quadratic) — for offline tooling loading an already-unique
    * database export. `deviceId: null` loads orphaned events.
    */
-  seedEvents(deviceId: string | null, timestampsMs: readonly number[], workType: WorkType | null = null): void {
-    for (const timestampMs of timestampsMs) this.events.push({ deviceId, timestampMs, workType });
+  seedEvents(
+    deviceId: string | null,
+    timestampsMs: readonly number[],
+    workType: WorkType | null = null,
+    aiTool: string | null = null,
+  ): void {
+    for (const timestampMs of timestampsMs) this.events.push({ deviceId, timestampMs, workType, aiTool });
   }
 
-  async insertEvents(deviceId: string, timestampsMs: readonly number[], workType: WorkType | null = null): Promise<void> {
-    for (const timestampMs of timestampsMs) {
+  async insertEvents(
+    deviceId: string,
+    timestampsMs: readonly number[],
+    workType: WorkType | null = null,
+    aiTools: readonly (string | null)[] = [],
+  ): Promise<void> {
+    for (const [i, timestampMs] of timestampsMs.entries()) {
       // Mirrors the Postgres unique index on (device_id, timestamp_utc).
       if (this.events.some((e) => e.deviceId === deviceId && e.timestampMs === timestampMs)) continue;
-      this.events.push({ deviceId, timestampMs, workType });
+      this.events.push({ deviceId, timestampMs, workType, aiTool: aiTools[i] ?? null });
     }
   }
 
   private stampedInRange(deviceId: string | null, startMs: number, endExclusiveMs: number): StampedEvent[] {
     return this.events
       .filter((e) => e.deviceId === deviceId && e.timestampMs >= startMs && e.timestampMs < endExclusiveMs)
-      .map((e) => ({ timestamp: e.timestampMs, workType: e.workType }))
+      .map((e) => ({ timestamp: e.timestampMs, workType: e.workType, aiTool: e.aiTool }))
       .sort((a, b) => a.timestamp - b.timestamp);
   }
 
@@ -196,6 +212,16 @@ export class InMemoryActivityEventsRepository implements ActivityEventsRepositor
 
 export class InMemorySettingsRepository implements SettingsRepository {
   private settings: GlobalSettings = { ...DEFAULT_GLOBAL_SETTINGS };
+  private aiTracking: AiTrackingConfig = DEFAULT_AI_TRACKING_CONFIG;
+
+  async getAiTracking(): Promise<AiTrackingConfig> {
+    return this.aiTracking;
+  }
+
+  async saveAiTracking(config: AiTrackingConfig): Promise<AiTrackingConfig> {
+    this.aiTracking = config;
+    return this.aiTracking;
+  }
 
   async get(): Promise<GlobalSettings> {
     return this.settings;

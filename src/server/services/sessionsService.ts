@@ -1,13 +1,20 @@
 import {
+  aiIntervalsByTool,
+  anyAiIntervals,
   bufferedRangeStart,
   calculateSessions,
   classifySlices,
+  clipAiToSessions,
+  combineAiOverlays,
   effectiveResumeConfirmationWindow,
+  intersectSessions,
   mergeClassifiedSessions,
   mergeSessions,
   mergeSessionsWithDeviceIds,
   splitByDay,
   workTypeChangesFromEvents,
+  type AiIntervalsByTool,
+  type AiOverlay,
   type AttributedSession,
   type ClassifiedSlice,
   type StampedEvent,
@@ -38,6 +45,28 @@ const ORPHANED_IDLE_THRESHOLD_MINUTES = 30;
 const ORPHANED_POLL_INTERVAL_SECONDS = 30;
 const ORPHANED_TRACKING_MODE: TrackingMode = "auto";
 
+/**
+ * How a caller wants the AI-tool dimension applied (see
+ * docs/PLAN_AI_TOOL_TRACKING.md). Both are opt-in, and neither costs
+ * anything when unset: the AI stamp is then not even loaded.
+ */
+export interface AiOptions {
+  /** Restrict the time to what was spent in an AI tool (the "AI time only" filter). */
+  only?: boolean;
+  /**
+   * If set, the AI overlay for the returned time is stored in `overlay`:
+   * the part of it spent in AI tools, in total and per tool, after every
+   * other filter (work type, device, `only`) has been applied. A holder
+   * object instead of a return value so the functions below keep their
+   * return types.
+   */
+  overlayOut?: { overlay?: AiOverlay };
+}
+
+export const NO_AI: AiOptions = {};
+
+const wantsAi = (ai: AiOptions): boolean => ai.only === true || ai.overlayOut !== undefined;
+
 interface PerDeviceSessions {
   deviceId: string;
   /** Current mode — the classification fallback for a device without history rows. */
@@ -50,6 +79,11 @@ interface PerDeviceSessions {
    * otherwise.
    */
   workTypeChanges: WorkTypeChange[];
+  /**
+   * Unclipped time per AI tool, from the events' AI stamp. Only loaded when
+   * the caller wants the AI dimension (`wantsAi`); empty otherwise.
+   */
+  aiByTool: AiIntervalsByTool;
   sessions: WorkSession[];
 }
 
@@ -67,7 +101,9 @@ interface PerDeviceSessions {
  * for the range — in the same query as the device list — and the work type
  * stamped on each event, in the same query as the events. Both only when a
  * caller actually classifies work/leisure, so unfiltered views cost nothing
- * extra (docs/PLAN_TRACKER_MODE_TOGGLE.md, "Neon load budget").
+ * extra (docs/PLAN_TRACKER_MODE_TOGGLE.md, "Neon load budget"). `withAi`
+ * loads the stamped events too (which carry the AI tool) and derives each
+ * device's AI intervals from them — again only when asked for.
  */
 async function getPerDeviceSessions(
   devicesRepo: DevicesRepository,
@@ -76,20 +112,28 @@ async function getPerDeviceSessions(
   endExclusiveMs: number,
   deviceId?: string,
   withModeHistory = false,
+  withAi = false,
 ): Promise<PerDeviceSessions[]> {
   const allDevices: DeviceWithModeHistory[] = withModeHistory
     ? await devicesRepo.listWithTrackingModeHistory(startMs, endExclusiveMs)
     : (await devicesRepo.list()).map((d) => ({ ...d, modeHistory: [] }));
   const devices = deviceId ? allDevices.filter((d) => d.id === deviceId) : allDevices;
 
-  // Timestamps plus, when classifying, where the stamped work type changes.
+  // Timestamps plus, when classifying, where the stamped work type changes
+  // and, with the AI dimension, the time per AI tool.
   const loadEvents = async (
     plain: () => Promise<number[]>,
     stamped: () => Promise<StampedEvent[]>,
-  ): Promise<{ timestamps: number[]; workTypeChanges: WorkTypeChange[] }> => {
-    if (!withModeHistory) return { timestamps: await plain(), workTypeChanges: [] };
+    pollIntervalMs: number,
+    idleThresholdMs: number,
+  ): Promise<{ timestamps: number[]; workTypeChanges: WorkTypeChange[]; aiByTool: AiIntervalsByTool }> => {
+    if (!withModeHistory && !withAi) return { timestamps: await plain(), workTypeChanges: [], aiByTool: new Map() };
     const events = await stamped();
-    return { timestamps: events.map((e) => e.timestamp), workTypeChanges: workTypeChangesFromEvents(events) };
+    return {
+      timestamps: events.map((e) => e.timestamp),
+      workTypeChanges: withModeHistory ? workTypeChangesFromEvents(events) : [],
+      aiByTool: withAi ? aiIntervalsByTool(events, pollIntervalMs, idleThresholdMs) : new Map(),
+    };
   };
 
   const perDevice = await Promise.all(
@@ -98,9 +142,11 @@ async function getPerDeviceSessions(
       const resumeConfirmationWindowMs = effectiveResumeConfirmationWindow(device.pollIntervalSeconds * 1000);
       const bufferedStartMs = bufferedRangeStart(startMs, idleThresholdMs);
 
-      const { timestamps, workTypeChanges } = await loadEvents(
+      const { timestamps, workTypeChanges, aiByTool } = await loadEvents(
         () => eventsRepo.getEventsInRangeForDevice(device.id, bufferedStartMs, endExclusiveMs),
         () => eventsRepo.getStampedEventsInRangeForDevice(device.id, bufferedStartMs, endExclusiveMs),
+        device.pollIntervalSeconds * 1000,
+        idleThresholdMs,
       );
 
       return {
@@ -108,6 +154,7 @@ async function getPerDeviceSessions(
         trackingMode: device.trackingMode,
         modeHistory: device.modeHistory,
         workTypeChanges,
+        aiByTool,
         sessions: calculateSessions(timestamps, idleThresholdMs, resumeConfirmationWindowMs),
       };
     }),
@@ -117,9 +164,11 @@ async function getPerDeviceSessions(
     const idleThresholdMs = ORPHANED_IDLE_THRESHOLD_MINUTES * 60_000;
     const resumeConfirmationWindowMs = effectiveResumeConfirmationWindow(ORPHANED_POLL_INTERVAL_SECONDS * 1000);
     const bufferedStartMs = bufferedRangeStart(startMs, idleThresholdMs);
-    const { timestamps, workTypeChanges } = await loadEvents(
+    const { timestamps, workTypeChanges, aiByTool } = await loadEvents(
       () => eventsRepo.getOrphanedEventsInRange(bufferedStartMs, endExclusiveMs),
       () => eventsRepo.getStampedOrphanedEventsInRange(bufferedStartMs, endExclusiveMs),
+      ORPHANED_POLL_INTERVAL_SECONDS * 1000,
+      idleThresholdMs,
     );
     if (timestamps.length > 0) {
       perDevice.push({
@@ -127,6 +176,7 @@ async function getPerDeviceSessions(
         trackingMode: ORPHANED_TRACKING_MODE,
         modeHistory: [],
         workTypeChanges,
+        aiByTool,
         sessions: calculateSessions(timestamps, idleThresholdMs, resumeConfirmationWindowMs),
       });
     }
@@ -162,6 +212,27 @@ function filterByWorkType(perDevice: readonly PerDeviceSessions[], timeZone: Tim
 }
 
 /**
+ * The "AI time only" filter: each device keeps only the part of its
+ * sessions spent in an AI tool (any tool).
+ */
+function restrictToAi(perDevice: readonly PerDeviceSessions[]): PerDeviceSessions[] {
+  return perDevice.map((device) => ({
+    ...device,
+    sessions: intersectSessions(device.sessions, anyAiIntervals(device.aiByTool)),
+  }));
+}
+
+/** Applies `ai.only` and, if requested, hands out the overlay of whatever time remains. */
+function applyAi(perDevice: PerDeviceSessions[], ai: AiOptions): PerDeviceSessions[] {
+  return ai.only ? restrictToAi(perDevice) : perDevice;
+}
+
+function publishOverlay(perDevice: readonly Pick<PerDeviceSessions, "sessions" | "aiByTool">[], ai: AiOptions): void {
+  if (!ai.overlayOut) return;
+  ai.overlayOut.overlay = combineAiOverlays(perDevice.map((d) => clipAiToSessions(d.sessions, d.aiByTool)));
+}
+
+/**
  * The unified timeline across all devices (or one device, with `deviceId`):
  * sessions merged without regard to source or work/leisure classification.
  * This is what every stats endpoint used before either dimension existed,
@@ -173,8 +244,13 @@ export async function getMergedSessionsInRange(
   startMs: number,
   endExclusiveMs: number,
   deviceId?: string,
+  ai: AiOptions = NO_AI,
 ): Promise<WorkSession[]> {
-  const perDevice = await getPerDeviceSessions(devicesRepo, eventsRepo, startMs, endExclusiveMs, deviceId);
+  const perDevice = applyAi(
+    await getPerDeviceSessions(devicesRepo, eventsRepo, startMs, endExclusiveMs, deviceId, false, wantsAi(ai)),
+    ai,
+  );
+  publishOverlay(perDevice, ai);
   return mergeSessions(perDevice.map((d) => d.sessions));
 }
 
@@ -193,11 +269,16 @@ export async function getAttributedSessionsInRange(
   timeZone: TimeZone,
   workType: WorkType | "all" = "all",
   deviceId?: string,
+  ai: AiOptions = NO_AI,
 ): Promise<AttributedSession[]> {
-  let perDevice = await getPerDeviceSessions(devicesRepo, eventsRepo, startMs, endExclusiveMs, deviceId, workType !== "all");
+  let perDevice = applyAi(
+    await getPerDeviceSessions(devicesRepo, eventsRepo, startMs, endExclusiveMs, deviceId, workType !== "all", wantsAi(ai)),
+    ai,
+  );
   if (workType !== "all") {
     perDevice = filterByWorkType(perDevice, timeZone, workType);
   }
+  publishOverlay(perDevice, ai);
   const sessionsByDevice = new Map(perDevice.map((d) => [d.deviceId, d.sessions]));
   return mergeSessionsWithDeviceIds(sessionsByDevice);
 }
@@ -218,12 +299,14 @@ export async function getClassifiedSessionsInRange(
   timeZone: TimeZone,
   workType: WorkType,
   deviceId?: string,
+  ai: AiOptions = NO_AI,
 ): Promise<WorkSession[]> {
   const perDevice = filterByWorkType(
-    await getPerDeviceSessions(devicesRepo, eventsRepo, startMs, endExclusiveMs, deviceId, true),
+    applyAi(await getPerDeviceSessions(devicesRepo, eventsRepo, startMs, endExclusiveMs, deviceId, true, wantsAi(ai)), ai),
     timeZone,
     workType,
   );
+  publishOverlay(perDevice, ai);
   return mergeSessions(perDevice.map((d) => d.sessions));
 }
 
@@ -246,12 +329,24 @@ export async function getWorkTypeSegmentsInRange(
   timeZone: TimeZone,
   workType: WorkType | "all" = "all",
   deviceId?: string,
+  ai: AiOptions = NO_AI,
 ): Promise<WorkTypeSegment[]> {
-  const perDevice = await getPerDeviceSessions(devicesRepo, eventsRepo, startMs, endExclusiveMs, deviceId, true);
+  const perDevice = applyAi(
+    await getPerDeviceSessions(devicesRepo, eventsRepo, startMs, endExclusiveMs, deviceId, true, wantsAi(ai)),
+    ai,
+  );
   const pieces = perDevice.flatMap((device) =>
     classifyDevice(device, timeZone)
       .filter((slice) => workType === "all" || slice.workType === workType)
       .map((slice) => ({ start: slice.start, end: slice.end, workType: slice.workType, deviceId: device.deviceId })),
+  );
+  // The overlay is clipped to what's left after the work type filter, per device.
+  publishOverlay(
+    perDevice.map((device) => ({
+      aiByTool: device.aiByTool,
+      sessions: pieces.filter((p) => p.deviceId === device.deviceId).map(({ start, end }) => ({ start, end })),
+    })),
+    ai,
   );
   return mergeClassifiedSessions(pieces);
 }

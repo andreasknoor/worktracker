@@ -64,6 +64,12 @@ CREATE TABLE activity_events (
   -- in a tracker's offline queue for days before they're sent. See
   -- classifySlices() in packages/core/src/classification.ts.
   work_type     text CHECK (work_type IN ('work', 'leisure')),
+  -- The AI tool the user was working in when this event was captured (a label
+  -- from the tracker's AI tool list, e.g. 'Claude Code', 'ChatGPT'), or NULL
+  -- for none / a tracker that doesn't report it. A free label, not an enum:
+  -- the list of tools is maintained in the dashboard. See aiIntervalsByTool()
+  -- in packages/core/src/aiAttribution.ts.
+  ai_tool       text CHECK (char_length(ai_tool) BETWEEN 1 AND 40),
   created_at    timestamptz NOT NULL DEFAULT now()
 );
 

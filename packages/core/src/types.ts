@@ -38,8 +38,14 @@ export interface WorkTypeChange {
   workType: WorkType | null;
 }
 
-/** An activity event together with the work type its tracker stamped on it (`null`: as defined on the server). */
+/**
+ * An activity event together with what its tracker stamped on it: the work
+ * type (`null`: as defined on the server) and, optionally, the AI tool the
+ * user was working in (`null`/missing: none, or an event from a tracker that
+ * doesn't report it). See `aiIntervalsByTool`.
+ */
 export interface StampedEvent {
   timestamp: Timestamp;
   workType: WorkType | null;
+  aiTool?: string | null;
 }

@@ -10,12 +10,14 @@ import {
   isWeekend,
   liveView,
   mergeSessions,
+  mergeSessionsWithDeviceIds,
   mondayOnOrBefore,
   monthEndExclusive,
   monthStart,
   summary,
   type DailyHours,
   type DailySegments,
+  type AiOverlay,
   type DateKey,
   type TrackingMode,
   type WorkSession,
@@ -31,9 +33,11 @@ import {
   verifySessionToken,
   verifyWidgetToken,
 } from "./auth.js";
+import { normalizeAiToolName, parseAiTrackingConfig } from "./aiTrackingConfig.js";
 import { APP_VERSION, appTimeZone, isProduction } from "./config.js";
 import type { ActivityEventsRepository, Device, DevicesRepository, SettingsRepository } from "./repositories/types.js";
 import {
+  type AiOptions,
   getAttributedSessionsInRange,
   getClassifiedSessionsInRange,
   getMergedSessionsInRange,
@@ -140,6 +144,7 @@ function dailyWorkTypeBreakdown(
   endExclusive: DateKey,
   timeZone: string,
   dayType: DayType,
+  ai?: AiOverlay,
 ) {
   const hoursOf = (s: readonly WorkSession[]) =>
     filterDailyHours(dailyHours(s, start, endExclusive, timeZone), dayType).map((d) => d.workedTimeMs / 3_600_000);
@@ -147,12 +152,15 @@ function dailyWorkTypeBreakdown(
   const work = hoursOf(segments.filter((s) => s.workType === "work"));
   const leisure = hoursOf(segments.filter((s) => s.workType === "leisure"));
   const mixed = hoursOf(segments.filter((s) => s.workType === "mixed"));
+  const aiHours = ai ? hoursOf(ai.total) : undefined;
   return total.map((d, i) => ({
     date: d.date,
     hours: d.workedTimeMs / 3_600_000,
     workHours: work[i] ?? 0,
     leisureHours: leisure[i] ?? 0,
     mixedHours: mixed[i] ?? 0,
+    // Only with ?aiOverlay=true: the part of `hours` spent in an AI tool.
+    ...(aiHours ? { aiHours: aiHours[i] ?? 0 } : {}),
   }));
 }
 
@@ -175,6 +183,43 @@ function parseWorkType(c: Context): WorkType | "all" | Response {
   return c.json({ error: `workType must be one of: all, ${WORK_TYPE_VALUES.join(", ")}` }, 400);
 }
 
+// ---------- AI dimension (?aiOverlay=true, ?aiOnly=true) ----------
+//
+// Two independent, opt-in switches (docs/PLAN_AI_TOOL_TRACKING.md):
+// `aiOnly` restricts the time to what was spent in an AI tool (a filter,
+// like `workType`); `aiOverlay` leaves the time alone and adds how much of
+// it was AI time (`aiHours`, `aiSegments`, `aiByTool`, `aiMinutes`).
+// Without either, the AI stamp isn't even loaded.
+
+interface AiRequest {
+  /** Passed to the sessions service. */
+  options: AiOptions;
+  /** Filled by the sessions service when `aiOverlay=true`; null otherwise. */
+  holder: { overlay?: AiOverlay } | null;
+}
+
+function parseBooleanParam(c: Context, name: string): boolean | Response {
+  const raw = c.req.query(name);
+  if (raw === undefined || raw === "false") return false;
+  if (raw === "true") return true;
+  return c.json({ error: `${name} must be true or false` }, 400);
+}
+
+function parseAiRequest(c: Context): AiRequest | Response {
+  const only = parseBooleanParam(c, "aiOnly");
+  if (only instanceof Response) return only;
+  const overlay = parseBooleanParam(c, "aiOverlay");
+  if (overlay instanceof Response) return overlay;
+  const holder = overlay ? {} : null;
+  return { options: { only, ...(holder ? { overlayOut: holder } : {}) }, holder };
+}
+
+/** The overlay a request asked for, or an empty one if the service published none (shouldn't happen). */
+function overlayOf(request: AiRequest): AiOverlay | undefined {
+  if (!request.holder) return undefined;
+  return request.holder.overlay ?? { total: [], byTool: new Map() };
+}
+
 /**
  * Fetches sessions for a stats endpoint, applying the `?workType=` filter
  * when active. The overview endpoints (`week`, `weeks`, `month`,
@@ -188,11 +233,12 @@ async function getSessionsForRequest(
   timeZone: string,
   workType: WorkType | "all",
   deviceId?: string,
+  ai?: AiOptions,
 ): Promise<WorkSession[]> {
   if (workType === "all") {
-    return getMergedSessionsInRange(deps.devices, deps.events, startMs, endExclusiveMs, deviceId);
+    return getMergedSessionsInRange(deps.devices, deps.events, startMs, endExclusiveMs, deviceId, ai);
   }
-  return getClassifiedSessionsInRange(deps.devices, deps.events, startMs, endExclusiveMs, timeZone, workType, deviceId);
+  return getClassifiedSessionsInRange(deps.devices, deps.events, startMs, endExclusiveMs, timeZone, workType, deviceId, ai);
 }
 
 // ---------- Login rate limiting ----------
@@ -400,6 +446,8 @@ export function createApp(deps: AppDependencies): Hono {
     if (dayType instanceof Response) return dayType;
     const workType = parseWorkType(c);
     if (workType instanceof Response) return workType;
+    const aiRequest = parseAiRequest(c);
+    if (aiRequest instanceof Response) return aiRequest;
 
     const start = c.req.query("start");
     if (!isValidDateKey(start)) {
@@ -415,12 +463,13 @@ export function createApp(deps: AppDependencies): Hono {
       timeZone,
       workType,
       deviceId,
+      aiRequest.options,
     );
 
     return c.json({
       weekStart: start,
       weekEndExclusive: endExclusive,
-      days: dailyWorkTypeBreakdown(segments, start, endExclusive, timeZone, dayType),
+      days: dailyWorkTypeBreakdown(segments, start, endExclusive, timeZone, dayType, overlayOf(aiRequest)),
     });
   });
 
@@ -442,6 +491,8 @@ export function createApp(deps: AppDependencies): Hono {
     if (dayType instanceof Response) return dayType;
     const workType = parseWorkType(c);
     if (workType instanceof Response) return workType;
+    const aiRequest = parseAiRequest(c);
+    if (aiRequest instanceof Response) return aiRequest;
 
     const start = c.req.query("start");
     if (!isValidDateKey(start)) {
@@ -462,8 +513,9 @@ export function createApp(deps: AppDependencies): Hono {
       timeZone,
       workType,
       deviceId,
+      aiRequest.options,
     );
-    const daily = dailyWorkTypeBreakdown(segments, start, endExclusive, timeZone, dayType);
+    const daily = dailyWorkTypeBreakdown(segments, start, endExclusive, timeZone, dayType, overlayOf(aiRequest));
 
     const weeks = [];
     for (let w = 0; w < count; w++) {
@@ -486,6 +538,8 @@ export function createApp(deps: AppDependencies): Hono {
     if (dayType instanceof Response) return dayType;
     const workType = parseWorkType(c);
     if (workType instanceof Response) return workType;
+    const aiRequest = parseAiRequest(c);
+    if (aiRequest instanceof Response) return aiRequest;
 
     const start = c.req.query("start");
     if (!isValidDateKey(start)) {
@@ -504,13 +558,36 @@ export function createApp(deps: AppDependencies): Hono {
       timeZone,
       workType,
       deviceId,
+      aiRequest.options,
     );
     const segments = filterDailySegments(dailySegmentsWithSource(sessions, start, endExclusive, timeZone), dayType);
+
+    // With ?aiOverlay=true: where the time was spent in an AI tool, cut
+    // wherever the set of tools in use changes (so the tooltip can name them).
+    const overlay = overlayOf(aiRequest);
+    const aiSegments = overlay
+      ? filterDailySegments(
+          dailySegmentsWithSource(mergeSessionsWithDeviceIds(overlay.byTool), start, endExclusive, timeZone),
+          dayType,
+        )
+      : undefined;
 
     return c.json({
       weekStart: start,
       weekEndExclusive: endExclusive,
-      days: segments.map((d) => ({ date: d.date, segments: d.segments })),
+      days: segments.map((d, i) => ({
+        date: d.date,
+        segments: d.segments,
+        ...(aiSegments
+          ? {
+              aiSegments: (aiSegments[i]?.segments ?? []).map(({ startMinutes, endMinutes, deviceIds }) => ({
+                startMinutes,
+                endMinutes,
+                tools: deviceIds, // the "device ids" of this merge are tool names
+              })),
+            }
+          : {}),
+      })),
     });
   });
 
@@ -521,6 +598,8 @@ export function createApp(deps: AppDependencies): Hono {
     if (dayType instanceof Response) return dayType;
     const workType = parseWorkType(c);
     if (workType instanceof Response) return workType;
+    const aiRequest = parseAiRequest(c);
+    if (aiRequest instanceof Response) return aiRequest;
 
     const monthAnyDate = c.req.query("month");
     if (!isValidDateKey(monthAnyDate)) {
@@ -537,12 +616,13 @@ export function createApp(deps: AppDependencies): Hono {
       timeZone,
       workType,
       deviceId,
+      aiRequest.options,
     );
 
     return c.json({
       monthStart: start,
       monthEndExclusive: endExclusive,
-      days: dailyWorkTypeBreakdown(segments, start, endExclusive, timeZone, dayType),
+      days: dailyWorkTypeBreakdown(segments, start, endExclusive, timeZone, dayType, overlayOf(aiRequest)),
     });
   });
 
@@ -553,6 +633,8 @@ export function createApp(deps: AppDependencies): Hono {
     if (dayType instanceof Response) return dayType;
     const workType = parseWorkType(c);
     if (workType instanceof Response) return workType;
+    const aiRequest = parseAiRequest(c);
+    if (aiRequest instanceof Response) return aiRequest;
 
     const days = parseDaysParam(c);
     if (days instanceof Response) return days;
@@ -571,9 +653,29 @@ export function createApp(deps: AppDependencies): Hono {
       timeZone,
       workType,
       deviceId,
+      aiRequest.options,
     );
     const daily = filterDailyHours(dailyHours(sessions, start, endExclusive, timeZone), dayType);
     const periodSummary = summary(filterSessionsByDayType(sessions, dayType, timeZone), daily);
+
+    // With ?aiOverlay=true: the part of the period spent in AI tools, in
+    // total and per tool (each counted once across devices), on the same
+    // days the totals above count.
+    const overlay = overlayOf(aiRequest);
+    const aiDaily = overlay ? filterDailyHours(dailyHours(overlay.total, start, endExclusive, timeZone), dayType) : undefined;
+    const aiByTool = overlay
+      ? [...overlay.byTool]
+          .map(([tool, intervals]) => ({
+            tool,
+            hours:
+              filterDailyHours(dailyHours(intervals, start, endExclusive, timeZone), dayType).reduce(
+                (sum, d) => sum + d.workedTimeMs,
+                0,
+              ) / 3_600_000,
+          }))
+          .filter((t) => t.hours > 0)
+          .sort((a, b) => b.hours - a.hours || a.tool.localeCompare(b.tool))
+      : undefined;
 
     return c.json({
       totalHours: periodSummary.totalWorkedTimeMs / 3_600_000,
@@ -581,7 +683,14 @@ export function createApp(deps: AppDependencies): Hono {
       rangeDayCount: days,
       averageHoursPerActiveDay: periodSummary.averageWorkedTimePerActiveDayMs / 3_600_000,
       longestSessionMinutes: periodSummary.longestSessionMs / 60_000,
-      daily: daily.map((d) => ({ date: d.date, hours: d.workedTimeMs / 3_600_000 })),
+      daily: daily.map((d, i) => ({
+        date: d.date,
+        hours: d.workedTimeMs / 3_600_000,
+        ...(aiDaily ? { aiHours: (aiDaily[i]?.workedTimeMs ?? 0) / 3_600_000 } : {}),
+      })),
+      ...(aiDaily && aiByTool
+        ? { aiHours: aiDaily.reduce((sum, d) => sum + d.workedTimeMs, 0) / 3_600_000, aiByTool }
+        : {}),
     });
   });
 
@@ -592,6 +701,8 @@ export function createApp(deps: AppDependencies): Hono {
     if (dayType instanceof Response) return dayType;
     const workType = parseWorkType(c);
     if (workType instanceof Response) return workType;
+    const aiRequest = parseAiRequest(c);
+    if (aiRequest instanceof Response) return aiRequest;
 
     const days = parseDaysParam(c);
     if (days instanceof Response) return days;
@@ -611,6 +722,7 @@ export function createApp(deps: AppDependencies): Hono {
       timeZone,
       workType,
       deviceId,
+      aiRequest.options,
     );
 
     // Each session is split into per-day clock-time chunks (reusing the same
@@ -618,6 +730,12 @@ export function createApp(deps: AppDependencies): Hono {
     // midnight shows up as one row per day it touches — see D4 in
     // docs/IMPLEMENTATION_NOTES.md.
     const segments = filterDailySegments(dailySegmentsWithSource(sessions, start, endExclusive, timeZone), dayType);
+    // With ?aiOverlay=true each row also says how many of its minutes were
+    // spent in an AI tool (`aiMinutes`).
+    const overlay = overlayOf(aiRequest);
+    const aiByDate = overlay
+      ? new Map(dailySegments(overlay.total, start, endExclusive, timeZone).map((d) => [d.date, d.segments]))
+      : undefined;
     const rows = segments.flatMap((day) =>
       day.segments.map((s) => ({
         date: day.date,
@@ -625,6 +743,15 @@ export function createApp(deps: AppDependencies): Hono {
         end: minutesToHHmm(s.endMinutes),
         durationMinutes: s.endMinutes - s.startMinutes,
         deviceIds: s.deviceIds,
+        ...(aiByDate
+          ? {
+              aiMinutes: (aiByDate.get(day.date) ?? []).reduce(
+                (sum, a) =>
+                  sum + Math.max(0, Math.min(a.endMinutes, s.endMinutes) - Math.max(a.startMinutes, s.startMinutes)),
+                0,
+              ),
+            }
+          : {}),
       })),
     );
     rows.sort((a, b) => (a.date === b.date ? b.start.localeCompare(a.start) : b.date.localeCompare(a.date)));
@@ -766,6 +893,17 @@ export function createApp(deps: AppDependencies): Hono {
     return c.json(saved);
   });
 
+  // Which apps count as AI tools. Edited in the dashboard; trackers fetch it
+  // from `GET /api/tracker/ai-config` and match it locally.
+  app.get("/api/settings/ai-tracking", async (c) => c.json(await deps.settings.getAiTracking()));
+
+  app.put("/api/settings/ai-tracking", async (c) => {
+    const body = await c.req.json<unknown>().catch(() => null);
+    const config = parseAiTrackingConfig(body);
+    if (typeof config === "string") return c.json({ error: config }, 400);
+    return c.json(await deps.settings.saveAiTracking(config));
+  });
+
   // ---------- Devices (admin UI) ----------
 
   app.get("/api/devices", async (c) => {
@@ -905,8 +1043,8 @@ export function createApp(deps: AppDependencies): Hono {
     const device = c.get("device");
 
     const body = await c.req
-      .json<{ timestamp?: string; timestamps?: string[]; workType?: WorkType | null }>()
-      .catch(() => ({ timestamp: undefined, timestamps: undefined, workType: undefined }));
+      .json<{ timestamp?: string; timestamps?: string[]; workType?: WorkType | null; aiTools?: (string | null)[] }>()
+      .catch(() => ({ timestamp: undefined, timestamps: undefined, workType: undefined, aiTools: undefined }));
     const raw = body.timestamps ?? (body.timestamp ? [body.timestamp] : []);
 
     // The work type the tracker had selected when it captured this batch;
@@ -921,22 +1059,46 @@ export function createApp(deps: AppDependencies): Hono {
       return c.json({ error: `At most ${MAX_EVENTS_PER_REQUEST} timestamps per request` }, 400);
     }
 
-    const parsed = raw.map((t) => Date.parse(t)).filter((ms) => Number.isFinite(ms));
+    // The AI tool the tracker stamped on each event (v1.35), parallel to
+    // `timestamps`: a tool name or null. Missing means none for all, which is
+    // what trackers that don't report it imply.
+    let aiTools: (string | null)[] = raw.map(() => null);
+    if (body.aiTools !== undefined && body.aiTools !== null) {
+      if (!Array.isArray(body.aiTools) || body.aiTools.length !== raw.length) {
+        return c.json({ error: "aiTools must be a list with one entry per timestamp" }, 400);
+      }
+      const names = body.aiTools.map((t) => (t === null ? null : normalizeAiToolName(t)));
+      if (names.some((name, i) => name === null && body.aiTools![i] !== null)) {
+        return c.json({ error: "aiTools entries must be null or a 1-40 character name" }, 400);
+      }
+      aiTools = names;
+    }
+
+    // Invalid timestamps are skipped, together with their AI tool entry.
+    const parsed: number[] = [];
+    const parsedAiTools: (string | null)[] = [];
+    raw.forEach((t, i) => {
+      const ms = Date.parse(t);
+      if (!Number.isFinite(ms)) return;
+      parsed.push(ms);
+      parsedAiTools.push(aiTools[i] ?? null);
+    });
 
     if (parsed.length === 0) {
       return c.json({ error: "No valid timestamps provided" }, 400);
     }
 
-    await deps.events.insertEvents(device.id, parsed, workType);
+    await deps.events.insertEvents(device.id, parsed, workType, parsedAiTools);
     await deps.devices.touchLastSeen(device.id, now());
 
     // The device's current tracking mode rides along on every accepted
     // batch, so trackers learn about a change made in the dashboard within
     // one flush interval without polling for it — the device row is already
     // loaded for authentication, so this costs no extra query.
-    // `acceptsWorkType` tells a tracker that its `workType` was stored; a
-    // server before v1.30 silently ignores the field and omits the flag.
-    return c.json({ trackingMode: device.trackingMode, acceptsWorkType: true }, 201);
+    // `acceptsWorkType` / `acceptsAiTools` tell a tracker that its `workType`
+    // / `aiTools` were stored; a server before v1.30 / v1.35 silently ignores
+    // the field and omits the flag.
+    return c.json({ trackingMode: device.trackingMode, acceptsWorkType: true, acceptsAiTools: true }, 201);
   });
 
   // ---------- Tracker self-service (device API key) ----------
@@ -955,6 +1117,10 @@ export function createApp(deps: AppDependencies): Hono {
   };
 
   app.get("/api/tracker/mode", async (c) => trackingModeResponse(c, c.get("device")));
+
+  // The AI tool list the tracker matches the frontmost app against (read-only
+  // here; the dashboard edits it at `/api/settings/ai-tracking`).
+  app.get("/api/tracker/ai-config", async (c) => c.json(await deps.settings.getAiTracking()));
 
   app.put("/api/tracker/mode", async (c) => {
     const body = await c.req.json<{ trackingMode?: TrackingMode }>().catch(() => ({ trackingMode: undefined }));

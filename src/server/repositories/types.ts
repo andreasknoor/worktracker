@@ -1,4 +1,5 @@
 import type { StampedEvent, TrackingMode, TrackingModeChange, WorkType } from "@worktracker/core";
+import type { AiTrackingConfig } from "../aiTrackingConfig.js";
 
 export type Platform = "windows" | "mac";
 
@@ -88,13 +89,23 @@ export interface ActivityEventsRepository {
    * `"leisure"` as chosen in its menu, or `null` for "as defined on the
    * server" (the device's tracking mode decides). Re-inserting an existing
    * `(deviceId, timestamp)` is a no-op and keeps the stored work type.
+   *
+   * `aiTools` runs parallel to `timestampsMs` (same length): the AI tool the
+   * tracker stamped on each event, or `null` for none. Omitted means none
+   * for all (trackers that don't report it).
    */
-  insertEvents(deviceId: string, timestampsMs: readonly number[], workType?: WorkType | null): Promise<void>;
+  insertEvents(
+    deviceId: string,
+    timestampsMs: readonly number[],
+    workType?: WorkType | null,
+    aiTools?: readonly (string | null)[],
+  ): Promise<void>;
   /** Events with `timestampMs` in `[startMs, endExclusiveMs)`, for one device. */
   getEventsInRangeForDevice(deviceId: string, startMs: number, endExclusiveMs: number): Promise<number[]>;
   /**
    * Same range as `getEventsInRangeForDevice`, sorted ascending, together with
-   * each event's stamped work type — only loaded when classifying.
+   * each event's stamped work type and AI tool — only loaded when
+   * classifying or computing the AI overlay.
    */
   getStampedEventsInRangeForDevice(deviceId: string, startMs: number, endExclusiveMs: number): Promise<StampedEvent[]>;
   /** The earliest recorded event, optionally scoped to one device, or null if none exist. */
@@ -107,7 +118,7 @@ export interface ActivityEventsRepository {
   orphanEventsForDevice(deviceId: string): Promise<void>;
   /** Events with no device (see `orphanEventsForDevice`) in `[startMs, endExclusiveMs)`. */
   getOrphanedEventsInRange(startMs: number, endExclusiveMs: number): Promise<number[]>;
-  /** Same as `getOrphanedEventsInRange`, together with each event's stamped work type. */
+  /** Same as `getOrphanedEventsInRange`, together with each event's stamped work type and AI tool. */
   getStampedOrphanedEventsInRange(startMs: number, endExclusiveMs: number): Promise<StampedEvent[]>;
 }
 
@@ -146,4 +157,7 @@ export const DEFAULT_GLOBAL_SETTINGS: GlobalSettings = {
 export interface SettingsRepository {
   get(): Promise<GlobalSettings>;
   save(settings: GlobalSettings): Promise<GlobalSettings>;
+  /** Which apps count as AI tools; the defaults until the dashboard saves one. */
+  getAiTracking(): Promise<AiTrackingConfig>;
+  saveAiTracking(config: AiTrackingConfig): Promise<AiTrackingConfig>;
 }

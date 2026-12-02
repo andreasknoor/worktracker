@@ -173,7 +173,7 @@ describe("Tracker self-service: reading and switching the mode", () => {
 
     const first = await post();
     expect(first.status).toBe(201);
-    expect(await first.json()).toEqual({ trackingMode: "auto", acceptsWorkType: true });
+    expect(await first.json()).toEqual({ trackingMode: "auto", acceptsWorkType: true, acceptsAiTools: true });
 
     ctx.clock.nowMs = monday + HOUR;
     await ctx.app.request(`/api/devices/${laptop.id}`, {
@@ -181,7 +181,7 @@ describe("Tracker self-service: reading and switching the mode", () => {
       headers: { "Content-Type": "application/json", Cookie: ctx.cookie },
       body: JSON.stringify({ trackingMode: "alwaysWork" }),
     });
-    expect(await (await post()).json()).toEqual({ trackingMode: "alwaysWork", acceptsWorkType: true });
+    expect(await (await post()).json()).toEqual({ trackingMode: "alwaysWork", acceptsWorkType: true, acceptsAiTools: true });
   });
 });
 

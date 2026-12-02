@@ -200,12 +200,41 @@ Optionally with the work type all of these events were captured under (v1.30), a
 { "timestamps": ["2026-03-11T09:02:15.123Z"], "workType": "leisure" }
 ```
 - `workType`: `"work"`, `"leisure"`, or missing/`null` for "as defined on the server" (the device's tracking mode decides, see "Work/leisure filtering"). Anything else is `400`. Stored per event (`activity_events.work_type`), because a tracker may send events long after capturing them. One work type per request; trackers split their batches where it changes.
+Optionally with the AI tool each event was captured in (v1.35), parallel to `timestamps`:
+```json
+{ "timestamps": ["2026-03-11T09:02:15.123Z", "2026-03-11T09:02:45.400Z"], "aiTools": ["Claude Code", null] }
+```
+- `aiTools`: a list with exactly one entry per element of `timestamps`, each `null` (no AI tool) or a name of 1–40 characters without control characters (surrounding whitespace is trimmed). Missing means `null` for all, which is what trackers that don't report it imply. Anything else is `400`. Stored per event (`activity_events.ai_tool`). Unlike `workType`, it is per event rather than per request, because it changes far more often. An entry whose timestamp doesn't parse is skipped together with its timestamp. The name is a free label from the AI tool list (see "AI tool list"); the server keeps no registry of tools.
 - `401` if the API key is missing/invalid/revoked.
 - `400` if the batch exceeds 5000 timestamps in one request, or if none of the provided timestamps parse.
 - Ingestion is idempotent: `activity_events` has a unique index on `(device_id, timestamp_utc)` and inserts use `ON CONFLICT DO NOTHING`, so a tracker re-sending a batch after a timeout or partial failure creates no duplicates (and the first stored `workType` stays). **The migration `scripts/migrations/2026-09-19-unique-activity-events.mjs` must be run before deploying code that relies on this**, otherwise `ON CONFLICT` fails with a 500.
 - Trackers send at most 1000 timestamps per request (chunked), retry 5xx/network/401 with exponential backoff, and drop a chunk only on 400/413/422.
 - Server resolves the key to a `device_id`, inserts one row per timestamp into `activity_events`, and updates that device's `last_seen_at`.
-- `201` with `{ "trackingMode": "auto" | "alwaysWork" | "alwaysLeisure", "acceptsWorkType": true }`: the device's current tracking mode, so a tracker learns about a change made in the dashboard within one flush interval without polling (the device row is already loaded for authentication — no extra query). Servers before v1.24 answered with an empty body; trackers accept both. `acceptsWorkType` (v1.30) tells a tracker its `workType` was stored; a tracker that sent one and doesn't see the flag is talking to an older server that silently ignored it, and says so in its menu.
+- `201` with `{ "trackingMode": "auto" | "alwaysWork" | "alwaysLeisure", "acceptsWorkType": true }`: the device's current tracking mode, so a tracker learns about a change made in the dashboard within one flush interval without polling (the device row is already loaded for authentication — no extra query). Servers before v1.24 answered with an empty body; trackers accept both. `acceptsWorkType` (v1.30) tells a tracker its `workType` was stored; a tracker that sent one and doesn't see the flag is talking to an older server that silently ignored it, and says so in its menu. `acceptsAiTools` (v1.35) is the same for `aiTools`.
+
+## AI tool list
+
+Which apps count as AI tools. The dashboard maintains it; the Mac tracker fetches it and matches the frontmost app against it locally, so only the matched tool's name is ever sent (`aiTools` in `POST /api/events`). The server doesn't need the list for any calculation.
+
+### `GET /api/settings/ai-tracking` / `PUT /api/settings/ai-tracking` (dashboard session)
+```json
+{
+  "enabled": true,
+  "apps": [
+    { "name": "Claude", "bundleIds": ["com.anthropic.claudefordesktop"] },
+    { "name": "ChatGPT", "bundleIds": ["com.openai.chat", "com.openai.codex"] }
+  ],
+  "claudeCode": {
+    "enabled": true,
+    "freshnessSeconds": 600,
+    "hostBundleIds": ["com.apple.Terminal", "com.microsoft.VSCode"]
+  }
+}
+```
+`GET` returns the defaults (`DEFAULT_AI_TRACKING_CONFIG`) until a list has been saved. `PUT` validates and normalizes (trims names, de-duplicates bundle ids) and returns the saved list, or `400`: `enabled` and `claudeCode.enabled` are booleans; at most 50 apps, each with a unique name (case-insensitive, 1–40 characters) and 1–10 bundle ids; `freshnessSeconds` is an integer from 30 to 86400; at most 50 `hostBundleIds`. A bundle id matches `[A-Za-z0-9][A-Za-z0-9._-]*`. `claudeCode` describes the Claude Code detection: the tracker counts time as `Claude Code` when a hook heartbeat is at most `freshnessSeconds` old and one of the `hostBundleIds` is frontmost.
+
+### `GET /api/tracker/ai-config` (device key)
+The same document, read-only, for trackers (they can't use the dashboard session). Trackers fetch it at launch and periodically, and keep working with their last copy offline.
 
 ## Tracker self-service (device API key)
 
@@ -329,6 +358,25 @@ totals — they're different categories, not a double-count of the same
 activity. `summary`'s `longestSessionMinutes` is scoped to sessions whose
 *start* falls in the filtered classification. `live` and `first-activity`
 don't accept this param, same rationale as `dayType`.
+
+## AI time (overlay and filter)
+
+The AI dimension (v1.35, `docs/PLAN_AI_TOOL_TRACKING.md`) is independent of day type and work type, and **opt-in twice**: without the parameters below nothing about it is loaded or returned. `GET /api/stats/week`, `/weeks`, `/week-timeline`, `/month`, `/summary` and `/sessions` accept:
+
+- `?aiOnly=true|false` (default `false`): the **filter**. Restricts the time to what was spent in an AI tool, so every number of the response (totals, daily hours, session count, longest session, the timeline's `segments`) covers AI time only. Applied per device before everything else, so it combines with `workType`, `dayType` and `deviceId`.
+- `?aiOverlay=true|false` (default `false`): the **overlay**. Leaves the numbers as they are and adds how much of them was AI time (below). Always a subset of the returned time, after every other filter, including `aiOnly`.
+- Anything other than `true`/`false` is `400`. `live` and `first-activity` don't accept either.
+
+What counts as AI time: an event stamped with a tool covers the poll interval before it (`[t - pollInterval, t]`, the span in which the input happened), and two consecutive events of the same tool no further apart than the device's idle threshold are bridged, because that gap is session time anyway (reading an answer, waiting for a run). The gap is not bridged across an event of another tool or without a tool. The result is clipped to the device's sessions, so AI time never exceeds tracked time, and then merged across devices: a minute with two devices in AI tools counts once in the total, and once per tool. See `aiIntervalsByTool` and `combineAiOverlays` in `packages/core/src/aiAttribution.ts`.
+
+With `aiOverlay=true`:
+
+| Endpoint | Added |
+|---|---|
+| `week`, `weeks`, `month` | `aiHours` on every day (next to `hours`, `workHours`, ...) |
+| `week-timeline` | `aiSegments` on every day: `[{ "startMinutes": 559.5, "endMinutes": 580, "tools": ["Claude Code"] }]`, cut wherever the set of tools in use changes |
+| `summary` | `aiHours` (the period's AI time), `aiByTool`: `[{ "tool": "Claude Code", "hours": 12.3 }, ...]` sorted by hours, and `aiHours` on every `daily` entry. Honors `dayType` like `totalHours`. |
+| `sessions` | `aiMinutes` on every row: how many of its minutes were AI time |
 
 ## Work/leisure attribution (overview chart) and device attribution (live session)
 

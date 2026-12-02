@@ -192,6 +192,20 @@ tray shell) has never been run outside Windows — see
   key), each queue entry carries its work type, and a request never mixes
   two. `TrackingModeController` only mirrors the server mode for the menu
   label. See `docs/PLAN_TRACKER_LOCAL_WORK_TYPE.md`.
+- **AI-tool time is an overlay, never a session type** (v1.35, Mac tracker
+  only; plan: `docs/PLAN_AI_TOOL_TRACKING.md`). Events carry an optional
+  `activity_events.ai_tool` label stamped by the tracker at capture time
+  (like `work_type`, because of the offline queue). `aiIntervalsByTool`
+  (`packages/core/src/aiAttribution.ts`) turns it into per-tool intervals,
+  which are **clipped to each device's sessions** and then unioned across
+  devices, so AI time is always a subset of tracked time. Two opt-in query
+  params on the stats endpoints: `?aiOnly=true` (filter: applied per device
+  before classification) and `?aiOverlay=true` (adds `aiHours`/`aiSegments`/
+  `aiByTool`/`aiMinutes`). Without them the AI stamp isn't loaded, so
+  existing views cost nothing extra. The list of AI apps lives on the
+  server (`settings.AiTrackingConfig`, `/api/settings/ai-tracking`) and is
+  fetched by trackers from `/api/tracker/ai-config`; the server itself never
+  needs it, since the tool name on an event is a free label.
 - **Widget API for the Stream Deck plugin.** `GET /api/widget/today` is
   guarded by `requireWidgetToken` (shared `WIDGET_API_TOKEN` env var, sha256 +
   `timingSafeEqual`; unset = every request `401`), registered on **both**

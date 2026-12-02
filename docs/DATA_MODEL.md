@@ -52,6 +52,7 @@ Raw activity timestamps only — never key content, window titles, or applicatio
 | `device_id` | uuid/int FK → `devices.id`, **nullable**, `ON DELETE SET NULL` | Null means the owning device was permanently deleted (see above) — the event row itself is never deleted, so historical hours keep counting, just without a device to attribute them to (`getOrphanedEventsInRange` in `sessionsService.ts`, folded into the aggregated view using default idle-threshold/poll-interval/`auto`-tracking-mode settings). |
 | `timestamp_utc` | timestamptz | when the input event occurred (client-observed time, sent as UTC) |
 | `work_type` | text, **nullable**, `'work'` / `'leisure'` | the work type chosen in the tracker's menu when the event was captured (v1.30); `NULL` = "as defined on the server", i.e. the device's tracking-mode history decides. Every event before v1.30 is `NULL`. Stamped per event because events can sit in a tracker's offline queue for days (`scripts/migrations/2026-10-02-event-work-type.mjs`). |
+| `ai_tool` | text, **nullable**, 1–40 chars | the AI tool the user was working in when the event was captured (v1.35), a label from the AI tool list such as `Claude Code` or `ChatGPT`; `NULL` = none, or a tracker that doesn't report it (every event before v1.35). A free label, not an enum, since the list is maintained in the dashboard. Stamped per event for the same offline-queue reason as `work_type` (`scripts/migrations/2026-12-02-event-ai-tool.mjs`). |
 | `created_at` | timestamptz | server insert time (for debugging/ops, not used in calculations) |
 
 Index: `(device_id, timestamp_utc)` and a plain index on `timestamp_utc` for cross-device range queries.
@@ -67,6 +68,7 @@ Global key/value store, same shape as the original SQLite `Settings` table — s
 | `CoreHoursStart` | `"HH:mm"` string | `"09:00"` | highlighted band start in the timeline chart |
 | `CoreHoursEnd` | `"HH:mm"` string | `"18:00"` | highlighted band end in the timeline chart |
 | `DeviceStaleThresholdHours` | number | `24` | hours since a device's `lastSeenAt` before the dashboard's health banner warns about it |
+| `AiTrackingConfig` | JSON string | the defaults in `src/server/aiTrackingConfig.ts` | which apps count as AI tools (name + macOS bundle ids) and the Claude Code settings; edited in the dashboard, fetched by the Mac tracker (v1.35). An unreadable value falls back to the defaults. |
 
 Note: `StartWithWindows` and `TrackerExePath` from the original schema were tracker-local concerns (Windows registry autostart, tracked via the dashboard talking to the same local machine). In the client/server model, autostart is configured locally per tracker installation (each OS's own mechanism) and is no longer something the server needs to store or broker — the dashboard no longer has a way to reach into a specific device's OS to toggle it. If per-device autostart status still needs to be visible in the dashboard, model it as a per-device field (e.g. `devices.autostart_enabled`, reported by the tracker itself), not a global setting.
 
