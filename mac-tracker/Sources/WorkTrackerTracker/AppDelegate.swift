@@ -12,6 +12,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private let apiClient = URLSessionEventsAPIClient()
     private lazy var trackingMode = TrackingModeController(client: apiClient)
 
+    private let aiConfigFileURL = AIConfigStore.defaultFileURL()
+    private var aiTracker: AIToolTracker!
+    private var aiConfigTimer: Timer?
+    /// The tool stamped on the most recent event, for the menu line.
+    private var lastAITool: String?
+
     /// Held for the life of the process; the OS releases the flock on exit.
     private var instanceLockFileDescriptor: Int32 = -1
 
@@ -22,6 +28,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     /// Set when a server answered a batch carrying a work type without
     /// `acceptsWorkType` (pre-v1.30), i.e. silently ignored it.
     private var serverIgnoresWorkType = false
+
+    /// Same for a batch carrying AI tools without `acceptsAiTools` (pre-v1.35).
+    private var serverIgnoresAiTools = false
 
     func applicationDidFinishLaunching(_ notification: Notification) {
         // A second instance would race the first on queue.json and show a
@@ -36,6 +45,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
         config = ConfigStore.load(from: configFileURL)
         activityQueue = ActivityQueue(storageURL: queueFileURL)
+        aiTracker = AIToolTracker(config: AIConfigStore.load(from: aiConfigFileURL))
 
         statusBarController = StatusBarController(initialConfig: config)
         statusBarController.onSettingsSaved = { [weak self] newConfig in
@@ -57,6 +67,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         }
         apiClient.onWorkTypeSupportReported = { [weak self] supported in
             DispatchQueue.main.async { self?.serverIgnoresWorkType = !supported }
+        }
+        apiClient.onAiToolsSupportReported = { [weak self] supported in
+            DispatchQueue.main.async {
+                self?.serverIgnoresAiTools = !supported
+                self?.refreshAIMenu()
+            }
         }
 
         applyConfig(config)
@@ -91,11 +107,14 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
         idleMonitor?.stop()
         flushTimer?.invalidate()
+        aiConfigTimer?.invalidate()
 
         // The server URL or API key may have changed, i.e. a different device.
         trackingMode.reset()
         serverIgnoresWorkType = false
+        serverIgnoresAiTools = false
         refreshTrackingModeMenu()
+        refreshAIMenu()
 
         guard config.isConfigured else {
             statusBarController.update(
@@ -132,6 +151,15 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             await controller.refresh(serverBaseURL: serverBaseURL, apiKey: apiKey)
             await MainActor.run { self.refreshTrackingModeMenu() }
         }
+
+        // The AI tool list lives on the server: fetch it now and then hourly,
+        // keeping the last copy while the server can't be reached.
+        refreshAIConfig()
+        let aiTimer = Timer(timeInterval: TrackerConstants.aiConfigRefreshIntervalSeconds, repeats: true) { [weak self] _ in
+            self?.refreshAIConfig()
+        }
+        RunLoop.main.add(aiTimer, forMode: .common)
+        aiConfigTimer = aiTimer
 
         statusBarController.update(
             isActive: false, pendingCount: activityQueue.pendingCount,
@@ -171,7 +199,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     }
 
     private func recordActivity() {
-        activityQueue.enqueue(Date(), workType: config.workTypeSetting.stampedWorkType)
+        // Read the frontmost app (and the Claude Code heartbeat) at capture
+        // time: the event may sit in the queue for days before it's sent.
+        lastAITool = aiTracker.currentTool()
+        activityQueue.enqueue(Date(), workType: config.workTypeSetting.stampedWorkType, aiTool: lastAITool)
+        refreshAIMenu()
         statusBarController.update(
             isActive: true, pendingCount: activityQueue.pendingCount,
             lastSuccessfulSyncAt: activityQueue.lastSuccessfulSyncAt, lastError: activityQueue.lastError
@@ -202,6 +234,28 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         config.workTypeSetting = setting
         try? ConfigStore.save(config, to: configFileURL)
         refreshTrackingModeMenu()
+    }
+
+    private func refreshAIConfig() {
+        guard config.isConfigured else { return }
+        let client = apiClient
+        let serverBaseURL = config.serverBaseURL
+        let apiKey = config.apiKey
+        Task {
+            guard let fetched = try? await client.getAIConfig(serverBaseURL: serverBaseURL, apiKey: apiKey) else { return }
+            await MainActor.run {
+                self.aiTracker.config = fetched
+                try? AIConfigStore.save(fetched, to: self.aiConfigFileURL)
+                self.refreshAIMenu()
+            }
+        }
+    }
+
+    private func refreshAIMenu() {
+        let enabled = aiTracker.config.enabled
+        statusBarController.updateAITool(
+            enabled ? lastAITool : nil, enabled: enabled, serverIgnoresAiTools: serverIgnoresAiTools && enabled
+        )
     }
 
     private func refreshTrackingModeMenu() {

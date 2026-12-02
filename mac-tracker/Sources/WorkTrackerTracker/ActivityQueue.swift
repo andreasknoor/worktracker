@@ -6,9 +6,10 @@ import Foundation
 /// entries the server has actually accepted are ever removed.
 ///
 /// Each entry carries the work type selected in the menu when it was
-/// captured (nil: "as defined on the server"), since it may be sent much
-/// later. A request only ever carries one work type, so a chunk ends where
-/// the work type changes.
+/// captured (nil: "as defined on the server") and the AI tool the user was
+/// working in (nil: none), since it may be sent much later. A request only
+/// ever carries one work type, so a chunk ends where the work type changes;
+/// the AI tool travels per event, in a list parallel to the timestamps.
 ///
 /// Behavior during a sustained server outage (kept in sync with the Windows
 /// tracker's `ActivityQueue.cs`):
@@ -55,10 +56,12 @@ final class ActivityQueue {
     /// acceptable trade-off for activity timestamps.
     static let defaultPersistDebounceIntervalSeconds: TimeInterval = 5
 
-    /// One captured activity timestamp and the work type it was captured under.
+    /// One captured activity timestamp, the work type it was captured under
+    /// and the AI tool it was captured in.
     struct Entry: Equatable {
         let date: Date
         let workType: WorkType?
+        let aiTool: String?
     }
 
     private var pending: [Entry]
@@ -134,9 +137,9 @@ final class ActivityQueue {
     /// success (or since the queue was created). Exposed for tests.
     var currentConsecutiveFailureCount: Int { lock.withLock { consecutiveFailureCount } }
 
-    func enqueue(_ date: Date, workType: WorkType? = nil) {
+    func enqueue(_ date: Date, workType: WorkType? = nil, aiTool: String? = nil) {
         lock.withLock {
-            pending.append(Entry(date: date, workType: workType))
+            pending.append(Entry(date: date, workType: workType, aiTool: aiTool))
             if pending.count > maxPendingCount {
                 let overflow = pending.count - maxPendingCount
                 pending.removeFirst(overflow)
@@ -159,7 +162,8 @@ final class ActivityQueue {
         while let chunk = nextChunk() {
             do {
                 try await client.postEvents(
-                    chunk.timestamps, workType: chunk.workType, serverBaseURL: serverBaseURL, apiKey: apiKey
+                    chunk.timestamps, workType: chunk.workType, aiTools: chunk.aiTools,
+                    serverBaseURL: serverBaseURL, apiKey: apiKey
                 )
                 completeChunk(endSequence: chunk.endSequence, rejected: false)
             } catch let error as APIClientError where error.isPermanentRejection {
@@ -184,11 +188,11 @@ final class ActivityQueue {
     }
 
     /// The longest prefix of at most `chunkSize` entries that share one work type.
-    private func nextChunk() -> (timestamps: [Date], workType: WorkType?, endSequence: Int)? {
+    private func nextChunk() -> (timestamps: [Date], workType: WorkType?, aiTools: [String?], endSequence: Int)? {
         lock.withLock {
             guard let first = pending.first else { return nil }
             let chunk = pending.prefix(chunkSize).prefix { $0.workType == first.workType }
-            return (chunk.map(\.date), first.workType, headSequence + chunk.count)
+            return (chunk.map(\.date), first.workType, chunk.map(\.aiTool), headSequence + chunk.count)
         }
     }
 
@@ -267,6 +271,7 @@ final class ActivityQueue {
         let state = PersistedState(
             pending: pending.map { dateFormatter.string(from: $0.date) },
             workTypes: pending.map(\.workType),
+            aiTools: pending.map(\.aiTool),
             lastSuccessfulSyncAt: lastSuccessfulSyncAt.map { dateFormatter.string(from: $0) }
         )
         do {
@@ -289,9 +294,13 @@ final class ActivityQueue {
     /// `workTypes` runs parallel to `pending`. Files written before it
     /// existed (v1.30) lack it, and their entries load as nil — correct, as
     /// they were all captured "as defined on the server".
+    ///
+    /// `aiTools` is parallel to `pending` as well. Files written before it
+    /// existed (v1.36) lack it, and their entries load as nil, i.e. no tool.
     private struct PersistedState: Codable {
         var pending: [String]
         var workTypes: [WorkType?]?
+        var aiTools: [String?]?
         var lastSuccessfulSyncAt: String?
     }
 
@@ -302,8 +311,11 @@ final class ActivityQueue {
             let workTypes = state.workTypes?.count == state.pending.count
                 ? state.workTypes!
                 : Array(repeating: nil, count: state.pending.count)
-            let pending = zip(state.pending, workTypes).compactMap { raw, workType in
-                formatter.date(from: raw).map { Entry(date: $0, workType: workType) }
+            let aiTools = state.aiTools?.count == state.pending.count
+                ? state.aiTools!
+                : Array(repeating: nil, count: state.pending.count)
+            let pending = zip(state.pending, zip(workTypes, aiTools)).compactMap { raw, stamps in
+                formatter.date(from: raw).map { Entry(date: $0, workType: stamps.0, aiTool: stamps.1) }
             }
             let lastSync = state.lastSuccessfulSyncAt.flatMap { formatter.date(from: $0) }
             return (pending, lastSync)
@@ -313,7 +325,7 @@ final class ActivityQueue {
         // (no lastSuccessfulSyncAt yet) — fall back to that shape so
         // upgrading doesn't drop an existing queue.
         if let strings = try? JSONDecoder().decode([String].self, from: data) {
-            return (strings.compactMap { formatter.date(from: $0) }.map { Entry(date: $0, workType: nil) }, nil)
+            return (strings.compactMap { formatter.date(from: $0) }.map { Entry(date: $0, workType: nil, aiTool: nil) }, nil)
         }
 
         // Neither shape parsed: keep the unreadable file for manual

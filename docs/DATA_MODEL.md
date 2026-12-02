@@ -44,7 +44,7 @@ first row uses that first row's mode; a device without rows uses
 
 ## `activity_events`
 
-Raw activity timestamps only — never key content, window titles, or application names. This is the single source of truth; work sessions are always derived from this table, never persisted.
+Raw activity timestamps only — never key content or window titles. The one exception (v1.35/v1.36, Mac tracker): the label of an **AI tool** from the dashboard's AI tool list when the frontmost app matches it (`ai_tool`, below); the name or bundle id of any other app is never sent. This is the single source of truth; work sessions are always derived from this table, never persisted.
 
 | Column | Type | Notes |
 |---|---|---|

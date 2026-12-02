@@ -1,7 +1,7 @@
 # Plan: Tracking Time Spent in AI Tools
 
-Status: **Phase 1 (server + core) implemented in v1.35**, written 2026-12-01
-against v1.34; phases 2-5 open. Decisions taken on 2026-12-02: the Claude Code
+Status: **Phase 1 (server + core) implemented in v1.35, phase 2 (Mac
+tracker) in v1.36**, written 2026-12-01 against v1.34; phases 3-5 open. Decisions taken on 2026-12-02: the Claude Code
 heuristic below is good enough; the AI app list lives on the server and is
 edited in the dashboard; the dashboard gets an optional AI **overlay** and a
 separate **"AI time only" filter**.
@@ -101,10 +101,13 @@ is an optional later phase.
 
 ### 2. Mac tracker
 
-- **Config** (`Config.swift`): a cached copy of the server's AI tracking
-  config (same shape as below, see `GET /api/tracker/ai-config`), decoded
-  with `try?` and replaced by the built-in defaults when missing or invalid.
-  The tracker refreshes it at launch and then hourly:
+- **Config** (`AITracking.swift`): a cached copy of the server's AI tracking
+  config (same shape as below, see `GET /api/tracker/ai-config`) in its own
+  `ai-config.json`, not in `config.json`, so a problem with it can never cost
+  the API key. A missing or unreadable file means the built-in defaults. The
+  tracker refreshes it at launch and then hourly. The heartbeat file's path
+  is fixed (`claude-code-heartbeat` next to `config.json`), so the server's
+  config doesn't carry it:
 
   ```json
   "aiTracking": {
@@ -274,8 +277,11 @@ time (overlay and filter)".
    AI tool list with its dashboard and tracker endpoints, tests (core unit
    tests in `packages/core/test/aiAttribution.test.ts`, route tests in
    `test/routes/aiTools.test.ts`), `API_CONTRACT.md`, `DATA_MODEL.md`.
-2. **Mac tracker**: config section with defaults, detector, queue/API client,
-   menu line, tests; rebuild and install the app.
+2. **Mac tracker** (done, v1.36): cached config with defaults, detector,
+   queue/API client, menu line, tests (`AIToolTrackingTests.swift`,
+   `ActivityQueueTests`, `APIClientTests`). Rebuild and install the app
+   after the v1.35+ server is deployed, otherwise the menu warns that the
+   server ignores AI tools.
 3. **Claude Code hook**: script + settings snippet, README; install on this
    Mac. Verify via the menu line ("AI: Claude Code") and a test event.
 4. **Dashboard**: an "AI overlay" toggle (KPI, per-tool breakdown, timeline

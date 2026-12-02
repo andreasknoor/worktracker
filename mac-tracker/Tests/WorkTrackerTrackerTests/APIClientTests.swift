@@ -54,7 +54,7 @@ final class APIClientTests: XCTestCase {
         var reported: TrackingMode?
         client.onTrackingModeReported = { reported = $0 }
 
-        try await client.postEvents([Date()], workType: nil, serverBaseURL: "https://example.test", apiKey: "k")
+        try await client.postEvents([Date()], workType: nil, aiTools: [nil], serverBaseURL: "https://example.test", apiKey: "k")
         XCTAssertEqual(reported, .alwaysLeisure)
     }
 
@@ -63,7 +63,7 @@ final class APIClientTests: XCTestCase {
         var reported: TrackingMode?
         client.onTrackingModeReported = { reported = $0 }
 
-        try await client.postEvents([Date()], workType: nil, serverBaseURL: "https://example.test", apiKey: "k")
+        try await client.postEvents([Date()], workType: nil, aiTools: [nil], serverBaseURL: "https://example.test", apiKey: "k")
         XCTAssertNil(reported)
     }
 
@@ -72,7 +72,7 @@ final class APIClientTests: XCTestCase {
         var supportReports: [Bool] = []
         client.onWorkTypeSupportReported = { supportReports.append($0) }
 
-        try await client.postEvents([Date()], workType: nil, serverBaseURL: "https://example.test", apiKey: "k")
+        try await client.postEvents([Date()], workType: nil, aiTools: [nil], serverBaseURL: "https://example.test", apiKey: "k")
 
         let body = try XCTUnwrap(JSONSerialization.jsonObject(with: StubURLProtocol.bodies[0]) as? [String: Any])
         XCTAssertNil(body["workType"])
@@ -87,12 +87,71 @@ final class APIClientTests: XCTestCase {
         var supportReports: [Bool] = []
         client.onWorkTypeSupportReported = { supportReports.append($0) }
 
-        try await client.postEvents([Date()], workType: .leisure, serverBaseURL: "https://example.test", apiKey: "k")
-        try await client.postEvents([Date()], workType: .work, serverBaseURL: "https://example.test", apiKey: "k")
+        try await client.postEvents([Date()], workType: .leisure, aiTools: [nil], serverBaseURL: "https://example.test", apiKey: "k")
+        try await client.postEvents([Date()], workType: .work, aiTools: [nil], serverBaseURL: "https://example.test", apiKey: "k")
 
         let body = try XCTUnwrap(JSONSerialization.jsonObject(with: StubURLProtocol.bodies[0]) as? [String: Any])
         XCTAssertEqual(body["workType"] as? String, "leisure")
         XCTAssertEqual(supportReports, [true, false], "a pre-v1.30 server omits acceptsWorkType")
+    }
+
+    func test_postEvents_omitsAiToolsWhenNoEventHasOne_andDoesNotReportSupport() async throws {
+        StubURLProtocol.responses = [(201, #"{"trackingMode":"auto","acceptsAiTools":true}"#)]
+        var supportReports: [Bool] = []
+        client.onAiToolsSupportReported = { supportReports.append($0) }
+
+        try await client.postEvents([Date(), Date()], workType: nil, aiTools: [nil, nil], serverBaseURL: "https://example.test", apiKey: "k")
+
+        let body = try XCTUnwrap(JSONSerialization.jsonObject(with: StubURLProtocol.bodies[0]) as? [String: Any])
+        XCTAssertNil(body["aiTools"])
+        XCTAssertEqual(supportReports, [])
+    }
+
+    func test_postEvents_sendsOneAiToolPerTimestamp_withNullForNone_andReportsSupport() async throws {
+        StubURLProtocol.responses = [
+            (201, #"{"trackingMode":"auto","acceptsWorkType":true,"acceptsAiTools":true}"#),
+            (201, #"{"trackingMode":"auto"}"#),
+        ]
+        var supportReports: [Bool] = []
+        client.onAiToolsSupportReported = { supportReports.append($0) }
+
+        let dates = [Date(), Date(), Date()]
+        try await client.postEvents(dates, workType: nil, aiTools: [nil, "Claude Code", "ChatGPT"], serverBaseURL: "https://example.test", apiKey: "k")
+        try await client.postEvents([Date()], workType: nil, aiTools: ["Claude"], serverBaseURL: "https://example.test", apiKey: "k")
+
+        let body = try XCTUnwrap(JSONSerialization.jsonObject(with: StubURLProtocol.bodies[0]) as? [String: Any])
+        let tools = try XCTUnwrap(body["aiTools"] as? [Any])
+        XCTAssertEqual(tools.count, 3)
+        XCTAssertTrue(tools[0] is NSNull)
+        XCTAssertEqual(tools[1] as? String, "Claude Code")
+        XCTAssertEqual(tools[2] as? String, "ChatGPT")
+        XCTAssertEqual(supportReports, [true, false], "a pre-v1.35 server omits acceptsAiTools")
+    }
+
+    func test_getAIConfig_readsTheListWithTheDeviceKey() async throws {
+        StubURLProtocol.responses = [(200, """
+        {"enabled":true,"apps":[{"name":"Cursor AI","bundleIds":["com.todesktop.230313mzl4w4u92"]}],\
+        "claudeCode":{"enabled":false,"freshnessSeconds":300,"hostBundleIds":["com.apple.Terminal"]}}
+        """)]
+
+        let config = try await client.getAIConfig(serverBaseURL: "https://example.test", apiKey: "secret")
+
+        XCTAssertEqual(config.apps, [AIAppConfig(name: "Cursor AI", bundleIds: ["com.todesktop.230313mzl4w4u92"])])
+        XCTAssertFalse(config.claudeCode.enabled)
+        XCTAssertEqual(config.claudeCode.freshnessSeconds, 300)
+        let request = try XCTUnwrap(StubURLProtocol.requests.first)
+        XCTAssertEqual(request.url?.absoluteString, "https://example.test/api/tracker/ai-config")
+        XCTAssertEqual(request.value(forHTTPHeaderField: "Authorization"), "Bearer secret")
+    }
+
+    func test_getAIConfig_rejectsAnUnreadableAnswer() async {
+        StubURLProtocol.responses = [(200, #"{"enabled":"yes"}"#)]
+        do {
+            _ = try await client.getAIConfig(serverBaseURL: "https://example.test", apiKey: "k")
+            XCTFail("expected a failure")
+        } catch {
+            guard case APIClientError.requestFailed = error else { return XCTFail("unexpected \(error)") }
+        }
     }
 
     func test_getTrackingMode_readsTheModeWithTheDeviceKey() async throws {

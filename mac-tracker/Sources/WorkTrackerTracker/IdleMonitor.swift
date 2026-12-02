@@ -9,7 +9,9 @@ protocol SystemIdleTimeSource {
 
 /// Real implementation, backed by `CGEventSourceSecondsSinceLastEventType`.
 /// Only reads input *timing* — never key content or window titles, matching
-/// the "no keylogging" boundary from CONCEPT.md / the Windows tracker.
+/// the "no keylogging" boundary from CONCEPT.md / the Windows tracker. (The
+/// one addition since v1.36: the frontmost app's bundle id is matched
+/// locally against the AI tool list, see AITracking.swift.)
 struct CGEventIdleTimeSource: SystemIdleTimeSource {
     func secondsSinceLastInput() -> TimeInterval {
         // kCGAnyInputEventType (0xFFFFFFFF) isn't bridged as a named Swift

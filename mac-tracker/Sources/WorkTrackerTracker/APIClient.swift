@@ -20,25 +20,38 @@ protocol EventsAPIClient {
     /// Posts a batch of timestamps to `POST {serverBaseURL}/api/events`,
     /// authenticated with the device's API key. `workType` is what all of
     /// them were captured under; nil ("as defined on the server") is
-    /// omitted from the request. See API_CONTRACT.md.
-    func postEvents(_ timestamps: [Date], workType: WorkType?, serverBaseURL: String, apiKey: String) async throws
+    /// omitted from the request. `aiTools` runs parallel to `timestamps`:
+    /// the AI tool each event was captured in, nil for none; it is omitted
+    /// from the request when no event has one. See API_CONTRACT.md.
+    func postEvents(
+        _ timestamps: [Date], workType: WorkType?, aiTools: [String?], serverBaseURL: String, apiKey: String
+    ) async throws
+}
+
+/// Reads the AI tool list via `GET /api/tracker/ai-config`.
+protocol AIConfigAPIClient {
+    func getAIConfig(serverBaseURL: String, apiKey: String) async throws -> AITrackingConfig
 }
 
 private struct EventsBatchBody: Encodable {
     let timestamps: [String]
     let workType: WorkType?
+    /// nil (omitted) when none of the events has a tool; otherwise one entry
+    /// per timestamp, JSON null for "no tool".
+    let aiTools: [String?]?
 }
 
 private struct EventsResponseBody: Decodable {
     let trackingMode: String?
     let acceptsWorkType: Bool?
+    let acceptsAiTools: Bool?
 }
 
 private struct TrackingModeBody: Decodable {
     let trackingMode: String
 }
 
-final class URLSessionEventsAPIClient: EventsAPIClient, TrackingModeAPIClient {
+final class URLSessionEventsAPIClient: EventsAPIClient, TrackingModeAPIClient, AIConfigAPIClient {
     private let session: URLSession
     private let dateFormatter: ISO8601DateFormatter
 
@@ -53,6 +66,11 @@ final class URLSessionEventsAPIClient: EventsAPIClient, TrackingModeAPIClient {
     /// any thread.
     var onWorkTypeSupportReported: ((Bool) -> Void)?
 
+    /// Same for AI tools (v1.35): called after every accepted batch that
+    /// carried at least one; false means a server that silently ignored them.
+    /// May be called on any thread.
+    var onAiToolsSupportReported: ((Bool) -> Void)?
+
     init(session: URLSession = .shared) {
         self.session = session
         let formatter = ISO8601DateFormatter()
@@ -60,9 +78,16 @@ final class URLSessionEventsAPIClient: EventsAPIClient, TrackingModeAPIClient {
         self.dateFormatter = formatter
     }
 
-    func postEvents(_ timestamps: [Date], workType: WorkType?, serverBaseURL: String, apiKey: String) async throws {
+    func postEvents(
+        _ timestamps: [Date], workType: WorkType?, aiTools: [String?], serverBaseURL: String, apiKey: String
+    ) async throws {
+        let sendsAiTools = aiTools.contains { $0 != nil }
         let body = try JSONEncoder().encode(
-            EventsBatchBody(timestamps: timestamps.map { dateFormatter.string(from: $0) }, workType: workType)
+            EventsBatchBody(
+                timestamps: timestamps.map { dateFormatter.string(from: $0) },
+                workType: workType,
+                aiTools: sendsAiTools ? aiTools : nil
+            )
         )
         let data = try await send("POST", path: "api/events", body: body, serverBaseURL: serverBaseURL, apiKey: apiKey)
 
@@ -74,6 +99,17 @@ final class URLSessionEventsAPIClient: EventsAPIClient, TrackingModeAPIClient {
         if workType != nil {
             onWorkTypeSupportReported?(response?.acceptsWorkType == true)
         }
+        if sendsAiTools {
+            onAiToolsSupportReported?(response?.acceptsAiTools == true)
+        }
+    }
+
+    func getAIConfig(serverBaseURL: String, apiKey: String) async throws -> AITrackingConfig {
+        let data = try await send("GET", path: "api/tracker/ai-config", body: nil, serverBaseURL: serverBaseURL, apiKey: apiKey)
+        guard let config = try? JSONDecoder().decode(AITrackingConfig.self, from: data) else {
+            throw APIClientError.requestFailed(statusCode: -1)
+        }
+        return config
     }
 
     func getTrackingMode(serverBaseURL: String, apiKey: String) async throws -> TrackingMode {

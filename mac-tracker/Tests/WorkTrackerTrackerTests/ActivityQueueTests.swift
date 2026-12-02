@@ -8,10 +8,14 @@ private final class FakeEventsAPIClient: EventsAPIClient {
     var onPost: (() -> Void)?
     private(set) var receivedBatches: [[Date]] = []
     private(set) var receivedWorkTypes: [WorkType?] = []
+    private(set) var receivedAiTools: [[String?]] = []
 
-    func postEvents(_ timestamps: [Date], workType: WorkType?, serverBaseURL: String, apiKey: String) async throws {
+    func postEvents(
+        _ timestamps: [Date], workType: WorkType?, aiTools: [String?], serverBaseURL: String, apiKey: String
+    ) async throws {
         receivedBatches.append(timestamps)
         receivedWorkTypes.append(workType)
+        receivedAiTools.append(aiTools)
         onPost?()
         if shouldFail {
             throw failure
@@ -343,6 +347,56 @@ final class ActivityQueueTests: XCTestCase {
 
         XCTAssertEqual(queue.pendingCount, 2)
         XCTAssertEqual(queue.pendingEntries.map(\.workType), [nil, nil])
+    }
+
+    // MARK: - AI tools
+
+    func test_flush_sendsTheAiToolOfEveryEvent_inTimestampOrder() async {
+        let queue = ActivityQueue(storageURL: tempURL, persistDebounceInterval: 0)
+        queue.enqueue(Date(timeIntervalSince1970: 1))
+        queue.enqueue(Date(timeIntervalSince1970: 2), aiTool: "Claude Code")
+        queue.enqueue(Date(timeIntervalSince1970: 3), aiTool: "ChatGPT")
+        let client = FakeEventsAPIClient()
+
+        await queue.flush(client: client, serverBaseURL: "https://example.vercel.app", apiKey: "k")
+
+        XCTAssertEqual(client.receivedBatches.count, 1, "the AI tool doesn't split a request, only the work type does")
+        XCTAssertEqual(client.receivedAiTools, [[nil, "Claude Code", "ChatGPT"]])
+    }
+
+    func test_flush_keepsTheAiToolsAlignedWhenTheWorkTypeSplitsAChunk() async {
+        let queue = ActivityQueue(storageURL: tempURL, persistDebounceInterval: 0)
+        queue.enqueue(Date(timeIntervalSince1970: 1), workType: .work, aiTool: "A")
+        queue.enqueue(Date(timeIntervalSince1970: 2), workType: .work)
+        queue.enqueue(Date(timeIntervalSince1970: 3), workType: .leisure, aiTool: "B")
+        let client = FakeEventsAPIClient()
+
+        await queue.flush(client: client, serverBaseURL: "https://example.vercel.app", apiKey: "k")
+
+        XCTAssertEqual(client.receivedWorkTypes, [.work, .leisure])
+        XCTAssertEqual(client.receivedAiTools, [["A", nil], ["B"]])
+    }
+
+    func test_aiTools_surviveRestart() {
+        let first = ActivityQueue(storageURL: tempURL, persistDebounceInterval: 0)
+        first.enqueue(Date(timeIntervalSince1970: 1))
+        first.enqueue(Date(timeIntervalSince1970: 2), aiTool: "Claude Code")
+        first.enqueue(Date(timeIntervalSince1970: 3), workType: .work, aiTool: "Perplexity")
+
+        let second = ActivityQueue(storageURL: tempURL)
+        XCTAssertEqual(second.pendingEntries.map(\.aiTool), [nil, "Claude Code", "Perplexity"])
+        XCTAssertEqual(second.pendingEntries.map(\.workType), [nil, nil, .work])
+    }
+
+    func test_loadsAQueueFileWrittenBeforeAiToolsExisted_asNoTool() throws {
+        try FileManager.default.createDirectory(at: tempURL.deletingLastPathComponent(), withIntermediateDirectories: true)
+        let json = #"{"pending":["2026-10-01T10:00:00.000Z","2026-10-01T10:00:30.000Z"],"workTypes":[null,"work"],"lastSuccessfulSyncAt":null}"#
+        try Data(json.utf8).write(to: tempURL)
+
+        let queue = ActivityQueue(storageURL: tempURL)
+
+        XCTAssertEqual(queue.pendingEntries.map(\.workType), [nil, .work], "the work types still load")
+        XCTAssertEqual(queue.pendingEntries.map(\.aiTool), [nil, nil])
     }
 
     // MARK: - Outage resilience

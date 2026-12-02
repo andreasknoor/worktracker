@@ -13,6 +13,8 @@ final class StatusBarController {
     private let errorMenuItem: NSMenuItem
     private let trackingModeMenuItem: NSMenuItem
     private let trackingModeErrorMenuItem: NSMenuItem
+    private let aiToolMenuItem: NSMenuItem
+    private let aiToolErrorMenuItem: NSMenuItem
     private var trackingModeItems: [WorkTypeSetting: NSMenuItem] = [:]
     var onSettingsSaved: ((TrackerConfig) -> Void)?
     var onWorkTypeSettingSelected: ((WorkTypeSetting) -> Void)?
@@ -44,6 +46,9 @@ final class StatusBarController {
         trackingModeMenuItem = NSMenuItem(title: "Tracking mode", action: nil, keyEquivalent: "")
         trackingModeErrorMenuItem = NSMenuItem(title: "", action: nil, keyEquivalent: "")
         trackingModeErrorMenuItem.isHidden = true
+        aiToolMenuItem = NSMenuItem(title: "", action: nil, keyEquivalent: "")
+        aiToolErrorMenuItem = NSMenuItem(title: "", action: nil, keyEquivalent: "")
+        aiToolErrorMenuItem.isHidden = true
 
         statusItem.button?.image = NSImage(
             systemSymbolName: "stopwatch", accessibilityDescription: "WorkTracker"
@@ -75,6 +80,8 @@ final class StatusBarController {
         trackingModeMenuItem.submenu = trackingModeMenu
         menu.addItem(trackingModeMenuItem)
         menu.addItem(trackingModeErrorMenuItem)
+        menu.addItem(aiToolMenuItem)
+        menu.addItem(aiToolErrorMenuItem)
         menu.addItem(.separator())
 
         let settingsItem = NSMenuItem(title: "Settings…", action: #selector(openSettings), keyEquivalent: ",")
@@ -88,6 +95,17 @@ final class StatusBarController {
 
         update(isActive: false, pendingCount: 0)
         updateTrackingMode(initialConfig.workTypeSetting, serverMode: nil, serverIgnoresWorkType: false)
+        updateAITool(nil, enabled: false, serverIgnoresAiTools: false)
+    }
+
+    /// The AI tool stamped on the most recent event ("none" while the user
+    /// wasn't in one). Hidden while AI tracking is switched off on the server.
+    /// `serverIgnoresAiTools` warns that a pre-v1.35 server dropped the tools.
+    func updateAITool(_ tool: String?, enabled: Bool, serverIgnoresAiTools: Bool) {
+        aiToolMenuItem.title = "AI tool: \(tool ?? "none")"
+        aiToolMenuItem.isHidden = !enabled
+        aiToolErrorMenuItem.title = "⚠︎ Server ignores AI tools (update the server)"
+        aiToolErrorMenuItem.isHidden = !serverIgnoresAiTools
     }
 
     /// Checks the selected setting. `serverMode` (nil while unknown) is shown

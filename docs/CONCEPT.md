@@ -2,7 +2,7 @@
 
 ## Background
 
-WorkTracker is a personal work-time tracker. The original version is a fully local Windows-only .NET solution: a WinForms tray app polls `GetLastInputInfo` (keyboard/mouse activity timestamps only — never key content or window titles) and writes to a local SQLite file; an ASP.NET Core dashboard reads the same file and visualizes work sessions.
+WorkTracker is a personal work-time tracker. The original version is a fully local Windows-only .NET solution: a WinForms tray app polls `GetLastInputInfo` (keyboard/mouse activity timestamps only — never key content or window titles; since v1.36 the Mac tracker also stamps the label of an AI tool when the frontmost app matches the dashboard's AI tool list, see `PLAN_AI_TOOL_TRACKING.md`) and writes to a local SQLite file; an ASP.NET Core dashboard reads the same file and visualizes work sessions.
 
 **This is now being rebuilt from scratch** as a client/server system:
 - A Node.js/TypeScript server on Vercel (free Hobby plan) replaces the local SQLite + ASP.NET Core backend.

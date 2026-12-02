@@ -5,7 +5,8 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 ## What this is
 
 WorkTracker is a personal work-time tracker: lightweight desktop trackers record
-keyboard/mouse activity timestamps only (never key content or window titles), a
+keyboard/mouse activity timestamps only (never key content or window titles; the
+Mac tracker alone also stamps the label of a matched AI tool, see below), a
 Node.js/TypeScript server turns those timestamps into work sessions, and a
 dashboard visualizes them.
 
@@ -205,7 +206,12 @@ tray shell) has never been run outside Windows — see
   existing views cost nothing extra. The list of AI apps lives on the
   server (`settings.AiTrackingConfig`, `/api/settings/ai-tracking`) and is
   fetched by trackers from `/api/tracker/ai-config`; the server itself never
-  needs it, since the tool name on an event is a free label.
+  needs it, since the tool name on an event is a free label. The Mac tracker
+  (`AITracking.swift`) matches the frontmost app's bundle id against that list
+  **locally** and sends only the matched label; the cached list is its own
+  `ai-config.json`, never part of `config.json` (a decode error there would
+  drop the API key). Claude Code time = fresh hook heartbeat file + a host app
+  in front.
 - **Widget API for the Stream Deck plugin.** `GET /api/widget/today` is
   guarded by `requireWidgetToken` (shared `WIDGET_API_TOKEN` env var, sha256 +
   `timingSafeEqual`; unset = every request `401`), registered on **both**

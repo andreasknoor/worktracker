@@ -18,6 +18,14 @@ enum TrackerConstants {
     /// tracker's settings dialog).
     static let maxPollIntervalSeconds: Int = 3600
 
+    /// How often the AI tool list is re-fetched from the server (it is also
+    /// fetched at launch and whenever the configuration changes). Offline,
+    /// the last copy stays in use.
+    static let aiConfigRefreshIntervalSeconds: TimeInterval = 3600
+
+    /// The file the Claude Code hook touches, in the same folder as `config.json`.
+    static let claudeCodeHeartbeatFileName = "claude-code-heartbeat"
+
     /// Per-request network timeout. Shorter than a flush interval times a
     /// few, so a hung connection can't stall syncing for long.
     static let requestTimeoutSeconds: TimeInterval = 30
