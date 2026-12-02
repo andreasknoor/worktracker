@@ -1147,6 +1147,10 @@ describe("Per-device stats filtering (?deviceId=)", () => {
   });
 
   it("live scoped to a device with no recent activity reports inactive", async () => {
+    // Fixed clock: device A's events end at 10:00 UTC today, so with real time
+    // this failed whenever the suite ran around then.
+    ctx.clock.nowMs = new Date().setUTCHours(16, 0, 0, 0);
+
     const response = await authed(ctx, `/api/stats/live?deviceId=${deviceA.id}`);
     const live = await response.json();
 
