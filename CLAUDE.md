@@ -212,6 +212,10 @@ tray shell) has never been run outside Windows — see
   `ai-config.json`, never part of `config.json` (a decode error there would
   drop the API key). Claude Code time = fresh hook heartbeat file + a host app
   in front.
+  Dashboard (v1.38): two persisted toggles, "AI overlay" (`?aiOverlay=true`, KPI tile, per-tool
+  card, inner bar, timeline strip) and "AI time only" (`?aiOnly=true`), both added in
+  `withStatsParams`; the target-balance and rhythm fetches deliberately ignore them. The
+  list editor is the sparkles modal (`/api/settings/ai-tracking`).
 - **Widget API for the Stream Deck plugin.** `GET /api/widget/today` is
   guarded by `requireWidgetToken` (shared `WIDGET_API_TOKEN` env var, sha256 +
   `timingSafeEqual`; unset = every request `401`), registered on **both**

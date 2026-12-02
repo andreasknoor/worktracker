@@ -366,3 +366,100 @@ describe("AI tool list", () => {
     expect((await get(ctx, "/api/tracker/ai-config")).status).toBe(401);
   });
 });
+
+describe("Live view and widget: the AI tool of the moment", () => {
+  let ctx: Ctx;
+  beforeEach(async () => {
+    ctx = await setUp();
+  });
+
+  async function seedLive(tool: string | null): Promise<string> {
+    const device = await createDevice(ctx);
+    const now = monday + 12 * HOUR;
+    ctx.clock.nowMs = now;
+    const ts = [now - 90 * SEC, now - 60 * SEC, now - 30 * SEC, now];
+    await ctx.events.insertEvents(device.id, ts, null, ts.map(() => tool));
+    return device.id;
+  }
+
+  it("names the tool of the latest event while a session is running, only on request", async () => {
+    await seedLive("Claude Code");
+    const withAi = await (await get(ctx, "/api/stats/live?aiOverlay=true")).json();
+    expect(withAi.isActive).toBe(true);
+    expect(withAi.aiTool).toBe("Claude Code");
+
+    const without = await (await get(ctx, "/api/stats/live")).json();
+    expect(without).not.toHaveProperty("aiTool");
+  });
+
+  it("reports null when the latest event has no tool, and when idle", async () => {
+    await seedLive(null);
+    expect((await (await get(ctx, "/api/stats/live?aiOverlay=true")).json()).aiTool).toBeNull();
+
+    ctx.clock.nowMs += 3 * HOUR; // long past the idle threshold
+    const idle = await (await get(ctx, "/api/stats/live?aiOverlay=true")).json();
+    expect(idle.isActive).toBe(false);
+    expect(idle.aiTool).toBeNull();
+  });
+
+  it("scopes the tool to ?deviceId=", async () => {
+    const claude = await seedLive("Claude Code");
+    const other = await createDevice(ctx, "Other");
+    await ctx.events.insertEvents(other.id, [ctx.clock.nowMs + 1000], null, ["ChatGPT"]);
+    ctx.clock.nowMs += 1000;
+    expect((await (await get(ctx, `/api/stats/live?aiOverlay=true&deviceId=${claude}`)).json()).aiTool).toBe("Claude Code");
+  });
+
+  it("adds aiSeconds to the widget only with ?aiOverlay=true", async () => {
+    process.env.WIDGET_API_TOKEN = "t";
+    const device = await createDevice(ctx);
+    await seedHour(ctx, device.id);
+    ctx.clock.nowMs = monday + 10 * HOUR + 30 * SEC;
+    const call = (q: string) => ctx.app.request(`/api/widget/today${q}`, { headers: { Authorization: "Bearer t" } });
+    const plain = await (await call("")).json();
+    expect(plain).not.toHaveProperty("aiSeconds");
+    const withAi = await (await call("?aiOverlay=true")).json();
+    expect(withAi.aiSeconds).toBeCloseTo(26 * 60, 0);
+    expect(withAi.workSeconds).toBe(plain.workSeconds);
+  });
+});
+
+describe("POST /api/tracker/ai-apps", () => {
+  let ctx: Ctx;
+  let key: string;
+  beforeEach(async () => {
+    ctx = await setUp();
+    key = (await createDevice(ctx)).apiKey;
+  });
+  const add = (body: unknown, auth: string | null = key) =>
+    ctx.app.request("/api/tracker/ai-apps", {
+      method: "POST",
+      headers: { "Content-Type": "application/json", ...(auth ? { Authorization: `Bearer ${auth}` } : {}) },
+      body: JSON.stringify(body),
+    });
+
+  it("appends a new app and serves it back", async () => {
+    const response = await add({ name: "Cursor Chat", bundleId: "com.example.cursor" });
+    expect(response.status).toBe(200);
+    const saved = await response.json();
+    expect(saved.apps.at(-1)).toEqual({ name: "Cursor Chat", bundleIds: ["com.example.cursor"] });
+    expect(await (await get(ctx, "/api/settings/ai-tracking")).json()).toEqual(saved);
+  });
+
+  it("adds another bundle id to an existing app of the same name, ignoring case", async () => {
+    const saved = await (await add({ name: "chatgpt", bundleId: "com.openai.new" })).json();
+    expect(saved.apps.find((a: { name: string }) => a.name === "ChatGPT").bundleIds).toContain("com.openai.new");
+    expect(saved.apps.filter((a: { name: string }) => a.name.toLowerCase() === "chatgpt")).toHaveLength(1);
+  });
+
+  it("is idempotent for an id already listed under that name, and 409 for another app's id", async () => {
+    expect((await add({ name: "Claude", bundleId: "com.anthropic.claudefordesktop" })).status).toBe(200);
+    expect((await add({ name: "Other", bundleId: "com.anthropic.claudefordesktop" })).status).toBe(409);
+  });
+
+  it("rejects invalid input and requires a device key", async () => {
+    expect((await add({ name: "", bundleId: "a.b" })).status).toBe(400);
+    expect((await add({ name: "X", bundleId: "bad id" })).status).toBe(400);
+    expect((await add({ name: "X", bundleId: "a.b" }, null)).status).toBe(401);
+  });
+});

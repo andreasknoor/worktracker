@@ -189,6 +189,13 @@ export class InMemoryActivityEventsRepository implements ActivityEventsRepositor
     return this.stampedInRange(deviceId, startMs, endExclusiveMs);
   }
 
+  async getLatestEvent(deviceId?: string): Promise<{ timestamp: number; aiTool: string | null } | null> {
+    const scoped = deviceId ? this.events.filter((e) => e.deviceId === deviceId) : this.events;
+    let latest: (typeof this.events)[number] | null = null;
+    for (const event of scoped) if (!latest || event.timestampMs > latest.timestampMs) latest = event;
+    return latest ? { timestamp: latest.timestampMs, aiTool: latest.aiTool } : null;
+  }
+
   async getFirstEventTimestamp(deviceId?: string): Promise<number | null> {
     const scoped = deviceId ? this.events.filter((e) => e.deviceId === deviceId) : this.events;
     if (scoped.length === 0) return null;

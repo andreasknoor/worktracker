@@ -25,6 +25,9 @@
      var() references, they follow the dark-theme --series-* redefinitions. */
   --work:           var(--series-1);
   --leisure:        var(--series-2);
+  /* AI-tool time overlay (v1.38): the purple slot, drawn as a narrow inner
+     bar / strip on top of the work-type colors, never as a session type. */
+  --ai:             var(--series-7);
   --status-good:    #0ca30c;
   --status-warning: #fab219;
   --status-serious: #ec835a;
@@ -614,6 +617,18 @@ table.data-table td.num, table.data-table th.num {
   border-radius: 3px;
   flex: none;
 }
+.swatch-ai { background: var(--ai); }
+.ai-bar { fill: var(--ai); pointer-events: none; }
+.timeline-ai { fill: var(--ai); cursor: pointer; }
+.ai-tool-row { display: grid; grid-template-columns: 130px 1fr 80px; gap: 10px; align-items: center; padding: 6px 0; font-size: 13px; }
+.ai-tool-row .ai-tool-track { height: 8px; border-radius: 4px; background: var(--gridline); overflow: hidden; }
+.ai-tool-row .ai-tool-fill { height: 100%; background: var(--ai); border-radius: 4px; }
+.ai-tool-row .num { text-align: right; color: var(--text-secondary); }
+.ai-placeholder { color: var(--text-muted); font-size: 13px; padding: 8px 0; }
+.ai-app-row { display: grid; grid-template-columns: 130px 1fr 32px; gap: 10px; align-items: center; padding: 8px 0; border-top: 1px solid var(--gridline); font-size: 13px; }
+.chip { display: inline-block; font-size: 12px; background: var(--gridline); border-radius: 6px; padding: 2px 8px; margin: 2px 4px 2px 0; }
+.chip.mono { font-family: ui-monospace, Menlo, monospace; }
+.chip button { all: unset; cursor: pointer; margin-left: 6px; color: var(--text-secondary); }
 .swatch-work { background: var(--work); }
 .swatch-leisure { background: var(--leisure); }
 .swatch-mixed { background: repeating-linear-gradient(45deg, var(--work) 0 2px, var(--leisure) 2px 4px); }

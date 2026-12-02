@@ -256,6 +256,17 @@ export class PostgresActivityEventsRepository implements ActivityEventsRepositor
     return result.rows.map(toStampedEvent);
   }
 
+  async getLatestEvent(deviceId?: string): Promise<{ timestamp: number; aiTool: string | null } | null> {
+    const result = await this.pool.query<{ timestamp_utc: Date; ai_tool: string | null }>(
+      deviceId
+        ? `SELECT timestamp_utc, ai_tool FROM activity_events WHERE device_id = $1 ORDER BY timestamp_utc DESC LIMIT 1`
+        : `SELECT timestamp_utc, ai_tool FROM activity_events ORDER BY timestamp_utc DESC LIMIT 1`,
+      deviceId ? [deviceId] : [],
+    );
+    const row = result.rows[0];
+    return row ? { timestamp: row.timestamp_utc.getTime(), aiTool: row.ai_tool } : null;
+  }
+
   async getFirstEventTimestamp(deviceId?: string): Promise<number | null> {
     const result = await this.pool.query<{ timestamp_utc: Date | null }>(
       deviceId

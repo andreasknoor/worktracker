@@ -33,7 +33,7 @@ import {
   verifySessionToken,
   verifyWidgetToken,
 } from "./auth.js";
-import { normalizeAiToolName, parseAiTrackingConfig } from "./aiTrackingConfig.js";
+import { addAppToConfig, normalizeAiToolName, parseAiTrackingConfig } from "./aiTrackingConfig.js";
 import { APP_VERSION, appTimeZone, isProduction } from "./config.js";
 import type { ActivityEventsRepository, Device, DevicesRepository, SettingsRepository } from "./repositories/types.js";
 import {
@@ -416,6 +416,11 @@ export function createApp(deps: AppDependencies): Hono {
     // fully captured; but work-classified only, so the total matches the
     // dashboard's `?workType=work` numbers.
     const bufferedStart = Date.parse(addDays(todayKey, -1) + "T00:00:00Z");
+    // With ?aiOverlay=true (v1.38) the answer also says how much of today's
+    // work time was spent in AI tools; without it the AI stamp isn't loaded.
+    const aiOverlay = parseBooleanParam(c, "aiOverlay");
+    if (aiOverlay instanceof Response) return aiOverlay;
+    const aiHolder: { overlay?: AiOverlay } = {};
     const sessions = await getClassifiedSessionsInRange(
       deps.devices,
       deps.events,
@@ -423,17 +428,26 @@ export function createApp(deps: AppDependencies): Hono {
       nowMs + 1,
       timeZone,
       "work",
+      undefined,
+      aiOverlay ? { overlayOut: aiHolder } : undefined,
     );
 
     const devices = await deps.devices.list();
     const maxIdleThresholdMs = Math.max(30 * 60_000, ...devices.map((d) => d.idleThresholdMinutes * 60_000));
     const live = liveView(sessions, nowMs, maxIdleThresholdMs, timeZone);
+    // AI time is a subset of past activity, so it is summed as-is: liveView would
+    // stretch the last interval up to "now", which is right for a running session
+    // but not for time spent in a tool.
+    const aiToday = aiHolder.overlay
+      ? dailyHours(aiHolder.overlay.total, todayKey, addDays(todayKey, 1), timeZone)[0]?.workedTimeMs ?? 0
+      : null;
 
     return c.json({
       date: todayKey,
       workSeconds: live.todayWorkedTimeMs / 1000,
       isActive: live.isActive,
       currentSessionSeconds: live.currentSessionMs / 1000,
+      ...(aiToday !== null ? { aiSeconds: aiToday / 1000 } : {}),
     });
   });
 
@@ -762,6 +776,10 @@ export function createApp(deps: AppDependencies): Hono {
   app.get("/api/stats/live", async (c) => {
     const deviceId = await resolveDeviceIdFilter(c, deps.devices);
     if (deviceId instanceof Response) return deviceId;
+    // With ?aiOverlay=true the answer also names the AI tool of the latest
+    // event while a session is running (one indexed LIMIT 1 query, only then).
+    const aiOverlay = parseBooleanParam(c, "aiOverlay");
+    if (aiOverlay instanceof Response) return aiOverlay;
 
     const nowMs = now();
     const todayKey = isoDateKey(new Date(nowMs));
@@ -808,11 +826,14 @@ export function createApp(deps: AppDependencies): Hono {
           ].sort()
         : [];
 
+    const aiTool = aiOverlay && live.isActive ? ((await deps.events.getLatestEvent(deviceId))?.aiTool ?? null) : null;
+
     return c.json({
       isActive: live.isActive,
       todaySeconds: live.todayWorkedTimeMs / 1000,
       currentSessionSeconds: live.currentSessionMs / 1000,
       activeDeviceIds,
+      ...(aiOverlay ? { aiTool } : {}),
     });
   });
 
@@ -1121,6 +1142,19 @@ export function createApp(deps: AppDependencies): Hono {
   // The AI tool list the tracker matches the frontmost app against (read-only
   // here; the dashboard edits it at `/api/settings/ai-tracking`).
   app.get("/api/tracker/ai-config", async (c) => c.json(await deps.settings.getAiTracking()));
+
+  // The tracker's "add the frontmost app as AI tool" menu item: a deliberate,
+  // user-initiated way to put an app on the list without looking up its bundle
+  // id. It can only add (never edit or remove), the dashboard keeps the rest.
+  app.post("/api/tracker/ai-apps", async (c) => {
+    const body = await c.req.json<{ name?: unknown; bundleId?: unknown }>().catch(() => ({ name: undefined, bundleId: undefined }));
+    const current = await deps.settings.getAiTracking();
+    const updated = addAppToConfig(current, body.name, body.bundleId);
+    if (typeof updated === "string") {
+      return c.json({ error: updated }, updated.includes("already listed as") ? 409 : 400);
+    }
+    return c.json(updated === current ? updated : await deps.settings.saveAiTracking(updated));
+  });
 
   app.put("/api/tracker/mode", async (c) => {
     const body = await c.req.json<{ trackingMode?: TrackingMode }>().catch(() => ({ trackingMode: undefined }));

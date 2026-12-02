@@ -103,6 +103,12 @@ live range instead of a historical one. With `?deviceId=` set it's just
 `[deviceId]` or `[]`; the dashboard only shows it in the "all devices" view
 since a single-device filter already implies the answer.
 
+With `?aiOverlay=true` (v1.38) the answer also carries `aiTool`: the AI tool
+stamped on the device's latest event (`null` if none, or if no session is
+running; one indexed `LIMIT 1` query, only issued while active). The dashboard
+shows it as "in Claude Code" next to the session hint. With `?deviceId=` it
+looks at that device's events only.
+
 ### `GET /api/stats/first-activity`
 Anchors the "All time" range filter.
 ```json
@@ -131,6 +137,9 @@ Authorization: Bearer <WIDGET_API_TOKEN>
 - `isActive` / `currentSessionSeconds`: as in `/api/stats/live`, but over the
   work-only sessions. `classifySlices` cuts sessions at work-type/mode
   changes, so `currentSessionSeconds` restarts at such a cut.
+- With `?aiOverlay=true` (v1.38) the answer also has `aiSeconds`: today's time
+  in AI tools, a subset of the tracked time (summed as recorded, not stretched
+  to "now" like a running session).
 - `401` for a missing, wrong or unconfigured token, a dashboard session
   cookie without the token, and a device API key.
 
@@ -235,6 +244,15 @@ Which apps count as AI tools. The dashboard maintains it; the Mac tracker fetche
 
 ### `GET /api/tracker/ai-config` (device key)
 The same document, read-only, for trackers (they can't use the dashboard session). Trackers fetch it at launch and periodically, and keep working with their last copy offline.
+
+### `POST /api/tracker/ai-apps` (device key)
+Body `{ "name": "Cursor Chat", "bundleId": "com.example.app" }`. The tracker's
+"Mark frontmost app as AI tool" menu item: it can only **add**. The bundle id
+joins the app of that name (case-insensitive) or a new app is appended; the
+saved list is returned. `200` also when the id is already listed under that
+name, `409` when it belongs to another app, `400` for an invalid name or
+bundle id or when a list limit would be exceeded. The dashboard edits and
+removes.
 
 ## Tracker self-service (device API key)
 

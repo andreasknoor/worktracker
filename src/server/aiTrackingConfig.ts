@@ -75,6 +75,12 @@ export function normalizeAiToolName(value: unknown): string | null {
   return trimmed;
 }
 
+/** A valid bundle id, trimmed, or null. */
+export function normalizeBundleId(value: unknown): string | null {
+  const id = typeof value === "string" ? value.trim() : "";
+  return BUNDLE_ID_PATTERN.test(id) ? id : null;
+}
+
 function normalizeBundleIds(value: unknown, max: number, label: string): string[] | string {
   if (!Array.isArray(value) || value.length > max) return `${label} must be a list of at most ${max} bundle ids`;
   const ids: string[] = [];
@@ -128,6 +134,31 @@ export function parseAiTrackingConfig(input: unknown): AiTrackingConfig | string
     apps,
     claudeCode: { enabled: cc.enabled, freshnessSeconds: cc.freshnessSeconds as number, hostBundleIds },
   };
+}
+
+/**
+ * Adds one app to the list, as the tracker's "add the frontmost app" menu item
+ * does: the bundle id joins the app of that name if there is one (names compare
+ * case-insensitively), otherwise a new app is appended. Returns the new list,
+ * or an error message when the bundle id already belongs to another app or a
+ * limit is hit. The result is re-validated like any saved list.
+ */
+export function addAppToConfig(config: AiTrackingConfig, nameInput: unknown, bundleIdInput: unknown): AiTrackingConfig | string {
+  const name = normalizeAiToolName(nameInput);
+  if (name === null) return `name must be 1-${AI_TOOL_NAME_MAX_LENGTH} characters without control characters`;
+  const bundleId = normalizeBundleId(bundleIdInput);
+  if (bundleId === null) return "bundleId is not a valid bundle identifier";
+
+  const owner = config.apps.find((app) => app.bundleIds.some((id) => id.toLowerCase() === bundleId.toLowerCase()));
+  if (owner) {
+    return owner.name.toLowerCase() === name.toLowerCase() ? config : `${bundleId} is already listed as ${owner.name}`;
+  }
+
+  const existing = config.apps.find((app) => app.name.toLowerCase() === name.toLowerCase());
+  const apps = existing
+    ? config.apps.map((app) => (app === existing ? { ...app, bundleIds: [...app.bundleIds, bundleId] } : app))
+    : [...config.apps, { name, bundleIds: [bundleId] }];
+  return parseAiTrackingConfig({ ...config, apps });
 }
 
 /** Reads a stored config, falling back to the defaults if it's missing or no longer valid. */

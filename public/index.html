@@ -28,6 +28,12 @@
           <path d="M8 20h8M12 16v4"></path>
         </svg>
       </button>
+      <button class="icon-btn" id="aiToolsToggle" title="AI tools" aria-label="AI tools">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+          <path d="M12 3l1.8 5.2L19 10l-5.2 1.8L12 17l-1.8-5.2L5 10l5.2-1.8z"></path>
+          <path d="M19 15l.7 2.3L22 18l-2.3.7L19 21l-.7-2.3L16 18l2.3-.7z"></path>
+        </svg>
+      </button>
       <button class="icon-btn" id="settingsToggle" title="Dashboard settings" aria-label="Dashboard settings">
         <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
           <circle cx="12" cy="12" r="3"></circle>
@@ -106,6 +112,14 @@
       <button class="segmented-btn" data-work-type="work" aria-pressed="false">Work time</button>
       <button class="segmented-btn" data-work-type="leisure" aria-pressed="false">Leisure time</button>
     </div>
+    <label class="checkbox-label" id="aiOverlayLabel">
+      <input type="checkbox" id="aiOverlayToggle" role="switch">
+      AI overlay
+    </label>
+    <label class="checkbox-label" id="aiOnlyLabel">
+      <input type="checkbox" id="aiOnlyToggle" role="switch">
+      AI time only
+    </label>
   </div>
 
   <!-- Card order and grouping below follow the filters' actual reach, not
@@ -127,6 +141,16 @@
     </span>
   </div>
   <div class="stat-grid" id="statGrid"></div>
+
+  <div class="card tier-full" id="aiToolsCard">
+    <div class="card-header">
+      <div class="titles">
+        <h2>AI time by tool</h2>
+        <div class="caption" id="aiToolsCaption"></div>
+      </div>
+    </div>
+    <div id="aiToolsBody"></div>
+  </div>
 
   <div class="section-label">This week's shape</div>
 
@@ -324,6 +348,54 @@
     <div class="modal-actions">
       <button class="btn" id="settingsCancel">Cancel</button>
       <button class="btn primary" id="settingsSave">Save</button>
+    </div>
+  </div>
+</div>
+
+<div class="modal-overlay" id="aiToolsOverlay">
+  <div class="modal" role="dialog" aria-modal="true" aria-labelledby="aiToolsTitle" tabindex="-1">
+    <h3 id="aiToolsTitle">AI tools</h3>
+    <p class="modal-sub">Time counts as AI time when one of these apps is in front while you type or move the mouse. The Mac tracker matches this list on the Mac itself and only sends the name of a match.</p>
+
+    <label class="checkbox-label" style="margin-bottom:12px;">
+      <input type="checkbox" id="aiTrackingEnabled" role="switch">
+      AI tracking enabled
+    </label>
+
+    <div class="field">
+      <label>Apps</label>
+      <div id="aiAppsList"></div>
+      <div class="field-row" style="margin-top:8px;">
+        <input type="text" id="aiNewAppName" placeholder="Name" maxlength="40" autocomplete="off" data-form-type="other">
+        <input type="text" id="aiNewAppBundle" placeholder="Bundle id, e.g. com.example.app" autocomplete="off" spellcheck="false" data-form-type="other">
+        <button type="button" class="btn" id="aiAddAppBtn">Add app</button>
+      </div>
+      <div class="hint">Find a bundle id with <code>mdls -name kMDItemCFBundleIdentifier -raw /Applications/App.app</code>. Adding an existing name adds another id to it.</div>
+    </div>
+
+    <div class="field">
+      <label>Claude Code</label>
+      <label class="checkbox-label" style="margin-bottom:8px;">
+        <input type="checkbox" id="aiClaudeCodeEnabled" role="switch">
+        Count Claude Code time
+      </label>
+      <div class="field-row">
+        <span>Hook counts as recent for</span>
+        <input type="number" id="aiFreshnessSeconds" min="30" max="86400" step="30" style="width:90px;">
+        <span>seconds</span>
+      </div>
+      <div class="hint">Counts when a hook pinged recently <em>and</em> one of these host apps is in front:</div>
+      <div id="aiHostList"></div>
+      <div class="field-row" style="margin-top:8px;">
+        <input type="text" id="aiNewHost" placeholder="Host app bundle id" autocomplete="off" spellcheck="false" data-form-type="other">
+        <button type="button" class="btn" id="aiAddHostBtn">Add host</button>
+      </div>
+    </div>
+
+    <div class="hint">Macs pick up changes within the hour. Time already recorded keeps the name it was recorded under.</div>
+    <div class="modal-actions">
+      <button class="btn" id="aiToolsCancel">Cancel</button>
+      <button class="btn primary" id="aiToolsSave">Save</button>
     </div>
   </div>
 </div>

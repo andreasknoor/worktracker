@@ -1,8 +1,12 @@
 # Plan: Tracking Time Spent in AI Tools
 
 Status: **Phase 1 (server + core) implemented in v1.35, phase 2 (Mac
-tracker) in v1.36, phase 3 (Claude Code hook) in v1.37**, written 2026-12-01
-against v1.34; phases 4-5 open. Decisions taken on 2026-12-02: the Claude Code
+tracker) in v1.36, phase 3 (Claude Code hook) in v1.37, phase 4 (dashboard:
+overlay and filter toggles, KPI tile, per-tool card, bar/timeline overlay,
+session-log column, live "in <tool>", AI tool list editor behind the sparkles
+button, `aiTool` on `/api/stats/live`, `aiSeconds` on the widget, and
+`POST /api/tracker/ai-apps` for phase 5) in v1.38**, written 2026-12-01
+against v1.34; phase 5 open. Decisions taken on 2026-12-02: the Claude Code
 heuristic below is good enough; the AI app list lives on the server and is
 edited in the dashboard; the dashboard gets an optional AI **overlay** and a
 separate **"AI time only" filter**.

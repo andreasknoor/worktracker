@@ -108,6 +108,11 @@ export interface ActivityEventsRepository {
    * classifying or computing the AI overlay.
    */
   getStampedEventsInRangeForDevice(deviceId: string, startMs: number, endExclusiveMs: number): Promise<StampedEvent[]>;
+  /**
+   * The most recent event, optionally scoped to one device (orphaned events
+   * count when unscoped), with the AI tool stamped on it; null if none exist.
+   */
+  getLatestEvent(deviceId?: string): Promise<{ timestamp: number; aiTool: string | null } | null>;
   /** The earliest recorded event, optionally scoped to one device, or null if none exist. */
   getFirstEventTimestamp(deviceId?: string): Promise<number | null>;
   /**

@@ -94,6 +94,8 @@
   const WORK_TYPE_STORAGE_KEY = "wtk_work_type";
   const RHYTHM_WORK_TYPE_STORAGE_KEY = "wtk_rhythm_work_type";
   const COMPARE_STORAGE_KEY = "wtk_compare_period";
+  const AI_OVERLAY_STORAGE_KEY = "wtk_ai_overlay";
+  const AI_ONLY_STORAGE_KEY = "wtk_ai_only";
 
   const state = {
     rangeDays: 7,        // used for stat tiles / trend / sessions; "all" resolves to a day count once first-activity is known
@@ -121,7 +123,19 @@
     // working" read by default.
     rhythmWorkType: safeGetItem(RHYTHM_WORK_TYPE_STORAGE_KEY) || "work", // "work" | "leisure" | "all"
     compareEnabled: safeGetItem(COMPARE_STORAGE_KEY) === "1", // ghost bars for the previous period on the weekly overview chart
+    aiOverlay: safeGetItem(AI_OVERLAY_STORAGE_KEY) === "1", // show AI-tool time as an overlay (v1.38)
+    aiOnly: safeGetItem(AI_ONLY_STORAGE_KEY) === "1",       // count only time spent in AI tools
   };
+
+  function setAiOverlay(on) {
+    state.aiOverlay = !!on;
+    safeSetItem(AI_OVERLAY_STORAGE_KEY, state.aiOverlay ? "1" : "0");
+  }
+
+  function setAiOnly(on) {
+    state.aiOnly = !!on;
+    safeSetItem(AI_ONLY_STORAGE_KEY, state.aiOnly ? "1" : "0");
+  }
 
   function setSelectedDeviceId(deviceId) {
     state.selectedDeviceId = deviceId || "";
@@ -181,6 +195,9 @@
     if (state.dayType !== "all") params.set("dayType", state.dayType);
     else params.delete("dayType");
 
+    if (state.aiOverlay) params.set("aiOverlay", "true"); else params.delete("aiOverlay");
+    if (state.aiOnly) params.set("aiOnly", "true"); else params.delete("aiOnly");
+
     const query = params.toString();
     history.replaceState(null, "", query ? "?" + query : location.pathname);
   }
@@ -206,6 +223,11 @@
 
     const range = params.get("range");
     if (VALID_RANGES.includes(range)) setRangeFromParam(range);
+
+    const aiOverlay = params.get("aiOverlay");
+    if (aiOverlay === "true" || aiOverlay === "false") setAiOverlay(aiOverlay === "true");
+    const aiOnly = params.get("aiOnly");
+    if (aiOnly === "true" || aiOnly === "false") setAiOnly(aiOnly === "true");
   }
 
   // Re-syncs the segmented-button / filter-chip aria-pressed state (and the
@@ -228,6 +250,9 @@
     document.getElementById("workTypeGroup").querySelectorAll(".segmented-btn").forEach(btn => {
       btn.setAttribute("aria-pressed", btn.getAttribute("data-work-type") === state.workType ? "true" : "false");
     });
+
+    document.getElementById("aiOverlayToggle").checked = state.aiOverlay;
+    document.getElementById("aiOnlyToggle").checked = state.aiOnly;
   }
 
   function withDeviceParam(params) {
@@ -242,6 +267,8 @@
     withDeviceParam(params);
     if (state.dayType !== "all") params.set("dayType", state.dayType);
     if (state.workType !== "all") params.set("workType", state.workType);
+    if (state.aiOnly) params.set("aiOnly", "true");
+    if (state.aiOverlay) params.set("aiOverlay", "true");
     return params;
   }
 
@@ -424,6 +451,17 @@
       },
     ];
 
+    if (typeof current.aiHours === "number") {
+      const share = current.totalHours > 0 ? Math.round((current.aiHours / current.totalHours) * 100) : 0;
+      tiles.splice(1, 0, {
+        label: "Time in AI tools",
+        value: fmtHours(current.aiHours),
+        deltaHtml: '<span class="delta">' + share + "% of tracked time</span>",
+        spark: false,
+      });
+    }
+    renderAiToolsCard(current);
+
     const grid = document.getElementById("statGrid");
     grid.innerHTML = "";
     tiles.forEach(t => {
@@ -458,6 +496,31 @@
 
       grid.appendChild(tile);
     });
+  }
+
+  // "AI time by tool" card: only with the overlay on; a short hint otherwise
+  // so the card doesn't silently vanish when only "AI time only" is set.
+  function renderAiToolsCard(summary) {
+    const card = document.getElementById("aiToolsCard");
+    card.style.display = state.aiOverlay || state.aiOnly ? "" : "none";
+    const body = document.getElementById("aiToolsBody");
+    const caption = document.getElementById("aiToolsCaption");
+    if (!state.aiOverlay) {
+      caption.textContent = "";
+      body.innerHTML = '<div class="ai-placeholder">Turn on “AI overlay” to see the split by tool.</div>';
+      return;
+    }
+    const tools = (summary.aiByTool || []).slice().sort((a, b) => b.hours - a.hours);
+    caption.textContent = "Selected range · a subset of tracked time";
+    if (tools.length === 0) {
+      body.innerHTML = '<div class="ai-placeholder">No AI-tool time in this range.</div>';
+      return;
+    }
+    const max = Math.max.apply(null, tools.map(t => t.hours));
+    body.innerHTML = tools.map(t =>
+      '<div class="ai-tool-row"><span>' + escapeHtml(t.tool) + '</span><span class="ai-tool-track"><span class="ai-tool-fill" style="display:block;width:' +
+      Math.max(2, (t.hours / max) * 100).toFixed(1) + '%"></span></span><span class="num">' + fmtHours(t.hours) + "</span></div>"
+    ).join("");
   }
 
   /// Resolves the "All time" filter to a concrete day count once the first tracked
@@ -561,7 +624,7 @@
     }
     // The current bars are colored by work type (keyed by the work-type
     // legend); the ghost bars show the previous period's total only.
-    renderWorkTypeLegend(new Set(periodTypes));
+    renderWorkTypeLegend(new Set(periodTypes), state.aiOverlay && days.some(d => d.aiHours > 0));
     if (compareOn) {
       compareLegend.style.display = "";
       compareLegend.innerHTML =
@@ -661,6 +724,15 @@
         });
       }
 
+      // AI overlay: a narrow inner bar from the baseline, always a subset of the
+      // day's tracked time (the server clips it to sessions).
+      if (state.aiOverlay && d.aiHours > 0) {
+        const ah = Math.min(h, (d.aiHours / maxHours) * plotH);
+        const aw = Math.max(3, barW * 0.35);
+        parts.push('<rect class="ai-bar" x="' + (x + (barW - aw) / 2).toFixed(1) + '" y="' + (baseY - ah).toFixed(1) +
+          '" width="' + aw.toFixed(1) + '" height="' + Math.max(ah, 1).toFixed(1) + '" rx="2"></rect>');
+      }
+
       // In month mode, only label every `labelEvery`-th day (same downsampling
       // as the axis labels below) — a full month of daily deltas overlap into
       // an unreadable smear otherwise. The exact value is always available on
@@ -698,6 +770,7 @@
         : formatWeekday(d.date) + ", " + formatShortDate(d.date);
       const cmp = compareOn && compareDays ? compareDays[idx] : null;
       const value = (d.hours > 0 ? fmtHours(d.hours) + " · " + workTypeBreakdownLabel(d) : "No activity") +
+        (state.aiOverlay && d.aiHours > 0 ? " · AI " + fmtHours(d.aiHours) : "") +
         (cmp ? " (previous: " + (cmp.hours > 0 ? fmtHours(cmp.hours) : "no activity") + ")" : "");
       showTooltip(svgRect.left + cx * scaleX, clientY, label, value);
       svg.querySelectorAll(".bar-seg").forEach(b => b.classList.toggle("active", b.getAttribute("data-idx") === String(idx)));
@@ -1021,6 +1094,7 @@
     const days = timelineData.days.map(d => ({
       date: parseIsoDate(d.date),
       segments: d.segments,
+      aiSegments: d.aiSegments || [],
     }));
 
     const sunday = new Date(monday); sunday.setDate(sunday.getDate() + 6);
@@ -1097,6 +1171,21 @@
         );
       });
 
+      // AI strip: a thin purple band along the right edge of the day track.
+      if (state.aiOverlay) {
+        const aiW = Math.max(4, trackW * 0.14);
+        d.aiSegments.forEach((seg, aiIdx) => {
+          const visStart = Math.max(seg.startMinutes, rangeStart);
+          const visEnd = Math.min(seg.endMinutes, rangeEnd);
+          if (visEnd <= visStart) return;
+          const aiY = yForMinute(visStart);
+          const aiH = yForMinute(visEnd) - aiY;
+          if (aiH <= 0) return;
+          parts.push('<rect class="timeline-ai" tabindex="0" data-day-idx="' + i + '" data-ai-idx="' + aiIdx + '" x="' + (x + trackW - aiW - 2).toFixed(1) +
+            '" y="' + aiY.toFixed(1) + '" width="' + aiW.toFixed(1) + '" height="' + aiH.toFixed(1) + '" rx="2"></rect>');
+        });
+      }
+
       parts.push('<text class="axis-label" x="' + cx.toFixed(1) + '" y="' + (H - 8).toFixed(1) + '" text-anchor="middle"' +
         (todayFlag ? ' font-weight="600" fill="var(--text-primary)"' : '') + '>' + formatWeekday(d.date) + '</text>');
     });
@@ -1142,7 +1231,27 @@
       rect.addEventListener("blur", () => hideSegmentTooltip(rect));
     });
 
-    renderWorkTypeLegend(new Set(days.flatMap(d => d.segments.map(seg => seg.workType))));
+    function showAiTooltip(rect, dayIdx, aiIdx, clientY) {
+      const d = days[dayIdx];
+      const seg = d.aiSegments[aiIdx];
+      const svgRect = svg.getBoundingClientRect();
+      const cx = padL + slotW * dayIdx + slotW / 2;
+      showTooltip(svgRect.left + cx * (svgRect.width / W), clientY,
+        formatWeekday(d.date) + ", " + formatShortDate(d.date),
+        (seg.tools || []).join(" + ") + " · " + formatMinutesAsClock(seg.startMinutes) + "–" + formatMinutesAsClock(seg.endMinutes) +
+        " (" + fmtMinutes(seg.endMinutes - seg.startMinutes) + ")");
+    }
+    svg.querySelectorAll(".timeline-ai").forEach(rect => {
+      const dayIdx = +rect.getAttribute("data-day-idx");
+      const aiIdx = +rect.getAttribute("data-ai-idx");
+      rect.addEventListener("pointermove", evt => showAiTooltip(rect, dayIdx, aiIdx, evt.clientY));
+      rect.addEventListener("pointerleave", hideTooltip);
+      rect.addEventListener("focus", () => showAiTooltip(rect, dayIdx, aiIdx, rect.getBoundingClientRect().top));
+      rect.addEventListener("blur", hideTooltip);
+    });
+
+    renderWorkTypeLegend(new Set(days.flatMap(d => d.segments.map(seg => seg.workType))),
+      state.aiOverlay && days.some(d => d.aiSegments.length > 0));
     renderTimelineTable(days);
   }
 
@@ -1288,16 +1397,19 @@
       return;
     }
 
+    const showAi = shown.some(s => typeof s.aiMinutes === "number");
     const rows = shown.map(s => {
       const date = parseIsoDate(s.date);
       const deviceLabel = segmentDeviceLabel(s) || "—";
       return "<tr><td>" + formatWeekday(date) + ", " + formatShortDate(date) + "</td><td>" +
         s.start + " – " + s.end + '</td><td class="num">' + fmtMinutes(s.durationMinutes) +
+        (showAi ? '</td><td class="num">' + (s.aiMinutes > 0 ? fmtMinutes(s.aiMinutes) : "—") : "") +
         "</td><td>" + escapeHtml(deviceLabel) + "</td></tr>";
     }).join("");
 
     document.getElementById("sessionTableWrap").innerHTML =
-      '<table class="data-table"><thead><tr><th>Day</th><th>Time</th><th class="num">Duration</th><th>Device</th></tr></thead><tbody>' + rows + "</tbody></table>";
+      '<table class="data-table"><thead><tr><th>Day</th><th>Time</th><th class="num">Duration</th>' +
+      (showAi ? '<th class="num">In AI tools</th>' : "") + '<th>Device</th></tr></thead><tbody>' + rows + "</tbody></table>";
   }
 
   /* ---------- Render all ---------- */
@@ -1354,6 +1466,21 @@
       updateUrlFromState();
       renderAll();
     });
+  });
+
+  const aiOverlayToggle = document.getElementById("aiOverlayToggle");
+  aiOverlayToggle.checked = state.aiOverlay;
+  aiOverlayToggle.addEventListener("change", () => {
+    setAiOverlay(aiOverlayToggle.checked);
+    updateUrlFromState();
+    renderAll();
+  });
+  const aiOnlyToggle = document.getElementById("aiOnlyToggle");
+  aiOnlyToggle.checked = state.aiOnly;
+  aiOnlyToggle.addEventListener("change", () => {
+    setAiOnly(aiOnlyToggle.checked);
+    updateUrlFromState();
+    renderAll();
   });
 
   const rhythmWorkTypeGroup = document.getElementById("rhythmWorkTypeGroup");
@@ -1610,6 +1737,106 @@
     }
   });
 
+  /* ---------- Wiring: AI tools modal (server-side list, GET/PUT /api/settings/ai-tracking) ---------- */
+
+  const aiToolsOverlay = document.getElementById("aiToolsOverlay");
+  setupModalFocusTrap(aiToolsOverlay);
+  let aiConfigDraft = null;
+
+  function renderAiConfigDraft() {
+    const cfg = aiConfigDraft;
+    document.getElementById("aiTrackingEnabled").checked = cfg.enabled;
+    document.getElementById("aiClaudeCodeEnabled").checked = cfg.claudeCode.enabled;
+    document.getElementById("aiFreshnessSeconds").value = cfg.claudeCode.freshnessSeconds;
+
+    const chip = (text, mono, removeAttrs) =>
+      '<span class="chip' + (mono ? " mono" : "") + '">' + escapeHtml(text) +
+      '<button type="button" aria-label="Remove ' + escapeHtml(text) + '" ' + removeAttrs + ">×</button></span>";
+    document.getElementById("aiAppsList").innerHTML = cfg.apps.length === 0
+      ? '<div class="ai-placeholder">No apps listed.</div>'
+      : cfg.apps.map((app, ai) =>
+          '<div class="ai-app-row"><strong>' + escapeHtml(app.name) + "</strong><span>" +
+          app.bundleIds.map((id, bi) => chip(id, true, 'data-app="' + ai + '" data-bundle="' + bi + '"')).join("") +
+          '</span><button type="button" class="icon-btn" aria-label="Remove ' + escapeHtml(app.name) + '" data-remove-app="' + ai + '">×</button></div>'
+        ).join("");
+    document.getElementById("aiHostList").innerHTML =
+      cfg.claudeCode.hostBundleIds.map((id, hi) => chip(id, true, 'data-host="' + hi + '"')).join("");
+  }
+
+  document.getElementById("aiAppsList").addEventListener("click", evt => {
+    const btn = evt.target.closest("button");
+    if (!btn) return;
+    if (btn.hasAttribute("data-remove-app")) {
+      aiConfigDraft.apps.splice(+btn.getAttribute("data-remove-app"), 1);
+    } else if (btn.hasAttribute("data-app")) {
+      const app = aiConfigDraft.apps[+btn.getAttribute("data-app")];
+      app.bundleIds.splice(+btn.getAttribute("data-bundle"), 1);
+      if (app.bundleIds.length === 0) aiConfigDraft.apps.splice(aiConfigDraft.apps.indexOf(app), 1);
+    } else return;
+    renderAiConfigDraft();
+  });
+
+  document.getElementById("aiHostList").addEventListener("click", evt => {
+    const btn = evt.target.closest("button[data-host]");
+    if (!btn) return;
+    aiConfigDraft.claudeCode.hostBundleIds.splice(+btn.getAttribute("data-host"), 1);
+    renderAiConfigDraft();
+  });
+
+  document.getElementById("aiAddAppBtn").addEventListener("click", () => {
+    const nameInput = document.getElementById("aiNewAppName");
+    const bundleInput = document.getElementById("aiNewAppBundle");
+    const name = nameInput.value.trim();
+    const bundleId = bundleInput.value.trim();
+    if (!name || !bundleId) { showToast("Enter a name and a bundle id", true); return; }
+    const existing = aiConfigDraft.apps.find(a => a.name.toLowerCase() === name.toLowerCase());
+    if (existing) { if (!existing.bundleIds.includes(bundleId)) existing.bundleIds.push(bundleId); }
+    else aiConfigDraft.apps.push({ name, bundleIds: [bundleId] });
+    nameInput.value = ""; bundleInput.value = "";
+    renderAiConfigDraft();
+  });
+
+  document.getElementById("aiAddHostBtn").addEventListener("click", () => {
+    const input = document.getElementById("aiNewHost");
+    const id = input.value.trim();
+    if (!id) return;
+    if (!aiConfigDraft.claudeCode.hostBundleIds.includes(id)) aiConfigDraft.claudeCode.hostBundleIds.push(id);
+    input.value = "";
+    renderAiConfigDraft();
+  });
+
+  document.getElementById("aiToolsToggle").addEventListener("click", async () => {
+    try {
+      aiConfigDraft = await fetchJson("/api/settings/ai-tracking");
+      document.getElementById("aiNewAppName").value = "";
+      document.getElementById("aiNewAppBundle").value = "";
+      renderAiConfigDraft();
+      openModal(aiToolsOverlay);
+    } catch (err) {
+      showToast("Could not load AI tools", true);
+    }
+  });
+
+  document.getElementById("aiToolsCancel").addEventListener("click", () => closeModal(aiToolsOverlay));
+  aiToolsOverlay.addEventListener("click", e => { if (e.target === aiToolsOverlay) closeModal(aiToolsOverlay); });
+
+  document.getElementById("aiToolsSave").addEventListener("click", async () => {
+    aiConfigDraft.enabled = document.getElementById("aiTrackingEnabled").checked;
+    aiConfigDraft.claudeCode.enabled = document.getElementById("aiClaudeCodeEnabled").checked;
+    aiConfigDraft.claudeCode.freshnessSeconds = Number(document.getElementById("aiFreshnessSeconds").value);
+    try {
+      await fetchJson("/api/settings/ai-tracking", {
+        method: "PUT",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(aiConfigDraft),
+      });
+      closeModal(aiToolsOverlay);
+      showToast("AI tools saved");
+    } catch (err) {
+      showToast(err && err.status === 400 ? "The list was rejected: check names, bundle ids and seconds" : "Could not save AI tools", true);
+    }
+  });
+
   /* ---------- Wiring: devices modal (per-device idle threshold / poll interval) ---------- */
 
   // Cached here (creation-order sorted, as returned by the API) so the
@@ -1647,17 +1874,18 @@
 
   // Legend above the overview chart: one swatch per work type that actually
   // occurs in the shown period, so a work-only week shows just "Work".
-  function renderWorkTypeLegend(presentTypes) {
+  function renderWorkTypeLegend(presentTypes, showAi) {
     const legendEl = document.getElementById("workTypeLegend");
     const types = WORK_TYPE_ORDER.filter(t => presentTypes.has(t));
-    if (types.length === 0) {
+    const aiItem = showAi ? '<span class="legend-item"><span class="swatch swatch-ai"></span>AI tools</span>' : "";
+    if (types.length === 0 && !aiItem) {
       legendEl.style.display = "none";
       legendEl.innerHTML = "";
       return;
     }
     legendEl.innerHTML = types.map(t =>
       '<span class="legend-item"><span class="swatch swatch-' + t + '"></span>' + WORK_TYPE_LABELS[t] + "</span>"
-    ).join("");
+    ).join("") + aiItem;
     legendEl.style.display = "flex";
   }
 
@@ -1671,6 +1899,7 @@
       workHours: hasBreakdown ? d.workHours : d.hours,
       mixedHours: hasBreakdown ? d.mixedHours : 0,
       leisureHours: hasBreakdown ? d.leisureHours : 0,
+      aiHours: typeof d.aiHours === "number" ? d.aiHours : 0,
     };
   }
 
@@ -2136,7 +2365,7 @@
   /* ---------- Live timer (today worked + current session) ---------- */
 
   async function fetchLive() {
-    const params = withDeviceParam(new URLSearchParams());
+    const params = withDeviceParam(new URLSearchParams({ aiOverlay: "true" }));
     const query = params.toString();
     return fetchJson("/api/stats/live" + (query ? "?" + query : ""));
   }
@@ -2168,6 +2397,7 @@
     currentSessionSeconds: 0,
     sessionStartedAt: null,
     activeDeviceIds: [],
+    aiTool: null,
   };
 
   function renderLive() {
@@ -2187,6 +2417,7 @@
         hint += " · " + names.join(" + ");
       }
     }
+    if (live.isActive && live.aiTool) hint += (hint ? " · " : "") + "in " + live.aiTool;
     liveSessionHint.textContent = hint;
 
     const pct = Math.min(1, live.todaySeconds / DAILY_GOAL_SECONDS);
@@ -2208,6 +2439,7 @@
         ? new Date(Date.now() - data.currentSessionSeconds * 1000)
         : null;
       live.activeDeviceIds = data.activeDeviceIds || [];
+      live.aiTool = data.aiTool || null;
       renderLive();
     } catch (err) {
       console.error(err);
