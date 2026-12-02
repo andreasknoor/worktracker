@@ -140,6 +140,10 @@ Authorization: Bearer <WIDGET_API_TOKEN>
 - With `?aiOverlay=true` (v1.38) the answer also has `aiSeconds`: today's time
   in AI tools, a subset of the tracked time (summed as recorded, not stretched
   to "now" like a running session).
+- With `?modes=true` (v1.47) the answer also has `leisure` and `total`, each
+  `{ "seconds", "isActive" }` plus `aiSeconds` with `?aiOverlay=true`. `total`
+  is all tracked time merged, so it can be less than work + leisure when a work
+  and a leisure device overlap. The token therefore also reads leisure time.
 - `401` for a missing, wrong or unconfigured token, a dashboard session
   cookie without the token, and a device API key.
 

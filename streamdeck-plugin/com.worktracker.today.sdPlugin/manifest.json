@@ -5,7 +5,7 @@
 			"Name": "Today",
 			"UUID": "com.worktracker.today.show",
 			"Icon": "imgs/actions/today",
-			"Tooltip": "Shows today's tracked work time.",
+			"Tooltip": "Today's tracked time. Press: work / leisure / total. Hold: open the dashboard.",
 			"Controllers": [
 				"Keypad"
 			],
@@ -36,7 +36,7 @@
 		}
 	],
 	"UUID": "com.worktracker.today",
-	"Version": "1.46.0.0",
+	"Version": "1.47.0.0",
 	"SDKVersion": 3,
 	"Software": {
 		"MinimumVersion": "7.1"

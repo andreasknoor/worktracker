@@ -225,7 +225,8 @@ tray shell) has never been run outside Windows — see
   `timingSafeEqual`; unset = every request `401`), registered on **both**
   `/api/widget` and `/api/widget/*`. The prefix is deliberately outside the
   dashboard-gated ones and is not `/api/status` (one letter from the gated
-  `/api/stats`). The token grants only this read. Plan:
+  `/api/stats`). The token grants only this read (since v1.47 with
+  `?modes=true` also leisure and total time, from one load via `getSessionBucketsInRange`). Plan:
   `docs/PLAN_STREAM_DECK_PLUGIN.md`.
 - **Two-step device deletion.** `DELETE /api/devices/:id` soft-revokes
   (unchanged); `DELETE /api/devices/:id?permanent=true` hard-deletes the row,

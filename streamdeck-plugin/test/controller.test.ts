@@ -19,6 +19,7 @@ function setUp(initial: PluginSettings = configured) {
   const fetch = vi.fn(async () => env.result);
   const render = vi.fn();
   const log = vi.fn();
+  const saveMode = vi.fn();
   const controller = new TodayController({
     getSettings: () => env.settings,
     fetch,
@@ -26,8 +27,9 @@ function setUp(initial: PluginSettings = configured) {
     render,
     localDate: () => env.date,
     log,
+    saveMode,
   });
-  return { env, fetch, render, log, controller };
+  return { env, fetch, render, log, controller, saveMode };
 }
 
 const lastSvg = (render: ReturnType<typeof vi.fn>) => render.mock.calls.at(-1)![0] as string;
@@ -106,6 +108,39 @@ describe("TodayController", () => {
     expect(lastSvg(render)).not.toBe(before);
     expect(lastSvg(render)).toContain('font-size="26"');
     controller.stop();
+  });
+
+  it("press() switches the mode at once, remembers it and refreshes", async () => {
+    const { env, fetch, render, controller, saveMode } = setUp();
+    const b = { seconds: 7200, isActive: false };
+    env.result = { kind: "ok", data: { ...(ok(3600) as { data: object }).data, leisure: b, total: { ...b, seconds: 10800 } } } as FetchResult;
+    await controller.start();
+    await controller.press();
+    expect(lastSvg(render)).toContain(">Leisure<");
+    expect(lastSvg(render)).toContain(">2:00<");
+    expect(fetch).toHaveBeenCalledTimes(2);
+    await controller.press();
+    expect(lastSvg(render)).toContain(">Total<");
+    await controller.press();
+    expect(lastSvg(render)).toContain(">1:00<");
+    expect(saveMode.mock.calls.flat()).toEqual(["leisure", "total", "work"]);
+    // A redraw without a press keeps the mode.
+    await controller.press();
+    await vi.advanceTimersByTimeAsync(600_000);
+    expect(lastSvg(render)).toContain(">Leisure<");
+    controller.stop();
+  });
+
+  it("press() only refreshes on a rejected token or an older server", async () => {
+    for (const result of [{ kind: "unauthorized" } as FetchResult, ok(3600)]) {
+      const { env, fetch, controller, saveMode } = setUp();
+      env.result = result;
+      await controller.start();
+      await controller.press();
+      expect(saveMode).not.toHaveBeenCalled();
+      expect(fetch).toHaveBeenCalledTimes(2);
+      controller.stop();
+    }
   });
 
   it("refresh() fetches right away", async () => {

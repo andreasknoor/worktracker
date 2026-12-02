@@ -4,12 +4,16 @@
  */
 
 import { DEFAULT_SETTINGS, type PluginSettings } from "./settings.js";
-import type { ViewModel } from "./state.js";
+import type { Mode, ViewModel } from "./state.js";
 
 export type FontSizes = Pick<PluginSettings, "timeFontSize" | "aiFontSize" | "percentFontSize">;
 
 export interface RingView {
-  /** Today's work time in seconds. */
+  /** What is counted; default work. Only work has percentage and overtime. */
+  mode?: Mode;
+  /** Total mode: share of work in work + leisure, splits the ring's color. */
+  workShare?: number;
+  /** Today's time in this mode in seconds. */
   sec: number;
   /** Daily target in seconds (100 %). */
   target: number;
@@ -20,9 +24,9 @@ export interface RingView {
 }
 
 const FONT = "-apple-system, 'SF Pro Display', 'Helvetica Neue', Arial, sans-serif";
-type Palette = { fg: string; muted: string; work: string; track: string; good: string; over: string; sep: string; ai: string };
-const LIVE: Palette = { fg: "#ffffff", muted: "#8d939c", work: "#3987e5", track: "#1b2532", good: "#34c26a", over: "#e5534b", sep: "#000000", ai: "#ffffff" };
-const GREY: Palette = { fg: "#8a8a8a", muted: "#5c5c5c", work: "#4a4a4a", track: "#1a1a1a", good: "#6a6a6a", over: "#7a7a7a", sep: "#000000", ai: "#9a9a9a" };
+type Palette = { fg: string; muted: string; work: string; leisure: string; track: string; good: string; over: string; sep: string; ai: string };
+const LIVE: Palette = { fg: "#ffffff", muted: "#8d939c", work: "#3987e5", leisure: "#d95926", track: "#1b2532", good: "#34c26a", over: "#e5534b", sep: "#000000", ai: "#ffffff" };
+const GREY: Palette = { fg: "#8a8a8a", muted: "#5c5c5c", work: "#4a4a4a", leisure: "#707070", track: "#1a1a1a", good: "#6a6a6a", over: "#7a7a7a", sep: "#000000", ai: "#9a9a9a" };
 
 export function formatHm(sec: number): string {
   const m = Math.floor(sec / 60);
@@ -38,7 +42,7 @@ function text(x: number, y: number, size: number, fill: string, str: string, wei
 /** Rough upper bound of a text's width in em (bold SF / Helvetica). */
 function widthEm(str: string): number {
   let w = 0;
-  for (const ch of str) w += ch === ":" || ch === " " || ch === "I" ? 0.3 : ch === "%" ? 0.9 : ch === "A" ? 0.7 : 0.63;
+  for (const ch of str) w += ":I ilrt".includes(ch) ? 0.3 : ch === "%" ? 0.9 : ch === "A" ? 0.7 : 0.63;
   return w;
 }
 
@@ -64,7 +68,8 @@ export function renderRing(view: RingView, C: Palette = LIVE, fonts: FontSizes =
   const aiSec = view.aiSec && view.aiSec >= 60 ? view.aiSec : 0;
   const sepHalf = 6; // just covers the work ring, so it never cuts the AI ring
   const pct = Math.min(view.sec / view.target, 1);
-  const overPct = Math.max(Math.min((view.sec - view.target) / view.target, 1), 0);
+  const mode = view.mode ?? "work";
+  const overPct = mode === "work" ? Math.max(Math.min((view.sec - view.target) / view.target, 1), 0) : 0;
 
   let seps = "";
   for (let h = 0; h * 3600 < view.target; h++) {
@@ -81,23 +86,29 @@ export function renderRing(view: RingView, C: Palette = LIVE, fonts: FontSizes =
   };
   const track = (r: number, sw: number) => `<circle cx="${cx}" cy="${cy}" r="${r}" fill="none" stroke="${C.track}" stroke-width="${sw}"/>`;
 
-  const over = view.sec - view.target;
+  const over = mode === "work" ? view.sec - view.target : 0;
   const time = formatHm(view.sec);
-  // Three centered lines inside the innermost ring: AI value, time, percent.
+  const worked =
+    mode === "work"
+      ? arc(pct, C.work, r, sw)
+      : arc(pct, C.leisure, r, sw) + (mode === "total" ? arc(pct * (view.workShare ?? 1), C.work, r, sw) : "");
+
+  // Three centered lines inside the innermost ring: AI value, time, percent (or the mode).
   const textRadius = (aiSec ? aiR - aiSw / 2 : r - sw / 2) - 2;
   const gap = 7;
   const timeSize = fitSize(time, fonts.timeFontSize, textRadius, null);
   const timeHalf = (timeSize * CAP) / 2;
   const aiStr = "AI " + formatHm(aiSec);
   const aiSize = fitSize(aiStr, fonts.aiFontSize, textRadius, timeHalf + gap);
-  const subStr = over > 0 ? "+" + formatHm(over) : Math.round(pct * 100) + " %";
+  const subStr =
+    mode === "leisure" ? "Leisure" : mode === "total" ? "Total" : over > 0 ? "+" + formatHm(over) : Math.round(pct * 100) + " %";
   const subSize = fitSize(subStr, fonts.percentFontSize, textRadius, timeHalf + gap);
   const y = (v: number) => Math.round(v * 10) / 10;
   const sub = text(72, y(cy + timeHalf + gap + subSize * CAP), subSize, over > 0 ? C.over : C.muted, subStr, 600);
 
   return (
     `<svg viewBox="0 0 144 144" xmlns="http://www.w3.org/2000/svg"><rect width="144" height="144" fill="#000"/>` +
-    track(r, sw) + arc(pct, C.work, r, sw) + arc(overPct, C.over, r, sw) + seps +
+    track(r, sw) + worked + arc(overPct, C.over, r, sw) + seps +
     (aiSec ? track(aiR, aiSw) + arc(Math.min(aiSec / view.target, 1), C.ai, aiR, aiSw) + text(72, y(cy - timeHalf - gap), aiSize, C.ai, aiStr) : "") +
     `<circle cx="12" cy="12" r="6" fill="${view.active ? C.good : C.muted}"/>` +
     text(72, y(cy + timeHalf), timeSize, C.fg, time) + sub +

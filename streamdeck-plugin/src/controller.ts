@@ -2,7 +2,7 @@ import type { FetchResult } from "./api.js";
 import { isIdle } from "./idle.js";
 import { renderViewModel } from "./render.js";
 import { isConfigured, type PluginSettings } from "./settings.js";
-import { INITIAL_STATE, applyResult, toViewModel, type State } from "./state.js";
+import { INITIAL_STATE, applyResult, nextMode, supportsModes, toViewModel, type Mode, type State } from "./state.js";
 
 /** How often the Mac's input idle time is checked (local only, no network). */
 export const IDLE_CHECK_INTERVAL_MS = 15_000;
@@ -16,6 +16,10 @@ export interface ControllerDeps {
   /** The Mac's current local date as yyyy-MM-dd. */
   localDate: () => string;
   log: (message: string) => void;
+  /** Mode the key was last left in; default work. */
+  initialMode?: Mode;
+  /** Called when a press changed the mode, to remember it. */
+  saveMode?: (mode: Mode) => void | Promise<void>;
 }
 
 /**
@@ -25,6 +29,7 @@ export interface ControllerDeps {
  */
 export class TodayController {
   private state: State = INITIAL_STATE;
+  private mode: Mode;
   private fetchTimer: ReturnType<typeof setInterval> | undefined;
   private idleTimer: ReturnType<typeof setInterval> | undefined;
   private appliedFetchSettings = "";
@@ -34,7 +39,9 @@ export class TodayController {
   private running = false;
   private lastSvg: string | undefined;
 
-  constructor(private readonly deps: ControllerDeps) {}
+  constructor(private readonly deps: ControllerDeps) {
+    this.mode = deps.initialMode ?? "work";
+  }
 
   async start(): Promise<void> {
     this.running = true;
@@ -48,7 +55,18 @@ export class TodayController {
     this.clearTimers();
   }
 
-  /** Immediate fetch, regardless of idleness (key press). */
+  /** Short key press: next mode (from data already here), then refresh. */
+  async press(): Promise<void> {
+    const ready = isConfigured(this.deps.getSettings()) && this.state.status !== "unauthorized" && supportsModes(this.state);
+    if (ready) {
+      this.mode = nextMode(this.mode);
+      await this.draw();
+      await this.deps.saveMode?.(this.mode);
+    }
+    await this.refresh();
+  }
+
+  /** Immediate fetch, regardless of idleness. */
   async refresh(): Promise<void> {
     await this.fetchNow();
   }
@@ -126,7 +144,7 @@ export class TodayController {
 
   private async draw(): Promise<void> {
     const settings = this.deps.getSettings();
-    const vm = toViewModel(this.state, settings, this.deps.localDate());
+    const vm = toViewModel(this.state, settings, this.deps.localDate(), this.mode);
     const svg = renderViewModel(vm, settings);
     if (svg === this.lastSvg) return;
     this.lastSvg = svg;

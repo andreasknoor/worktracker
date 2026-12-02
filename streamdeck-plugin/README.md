@@ -4,8 +4,13 @@ One Stream Deck key ("Today") that shows today's tracked **work** time as an
 hour ring: one segment per hour of the daily target, time in the center,
 percentage below, overtime as a red second lap, and time in AI tools as a thin
 inner ring (same scale, full = daily target) with its value above the time. The
-dot in the top-left corner is green while a session is running. Pressing the key opens the
-dashboard and refreshes. macOS only; a standalone npm project, not part of the
+dot in the top-left corner is green while a session is running. A short press switches
+between work (blue), leisure (orange) and total (both colors) and refreshes;
+holding the key for half a second opens the dashboard. Percentage and overtime
+exist for work only; the other modes show their name instead and a ring that
+stays full beyond the daily target. The mode is remembered per key. Total counts
+overlapping work and leisure devices once, so it can be less than their sum, and
+the split of its ring is then approximate. A server before v1.47 only offers work. macOS only; a standalone npm project, not part of the
 root workspace. Design and decisions: `docs/PLAN_STREAM_DECK_PLUGIN.md`.
 
 ## Setup

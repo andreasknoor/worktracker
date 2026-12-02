@@ -310,6 +310,39 @@ export async function getClassifiedSessionsInRange(
   return mergeSessions(perDevice.map((d) => d.sessions));
 }
 
+export interface TimeBucket {
+  sessions: WorkSession[];
+  /** Merged AI-tool time within `sessions`; null unless asked for. */
+  aiSessions: WorkSession[] | null;
+}
+
+/**
+ * Work, leisure and all time from a single load, for callers that show the
+ * three side by side (the widget). `work` and `leisure` equal
+ * `getClassifiedSessionsInRange`, `total` equals `getMergedSessionsInRange`:
+ * time of a work device overlapping a leisure device counts in both buckets
+ * but only once in the total.
+ */
+export async function getSessionBucketsInRange(
+  devicesRepo: DevicesRepository,
+  eventsRepo: ActivityEventsRepository,
+  startMs: number,
+  endExclusiveMs: number,
+  timeZone: TimeZone,
+  withAi: boolean,
+): Promise<Record<WorkType | "total", TimeBucket>> {
+  const perDevice = await getPerDeviceSessions(devicesRepo, eventsRepo, startMs, endExclusiveMs, undefined, true, withAi);
+  const bucket = (devices: readonly PerDeviceSessions[]): TimeBucket => ({
+    sessions: mergeSessions(devices.map((d) => d.sessions)),
+    aiSessions: withAi ? combineAiOverlays(devices.map((d) => clipAiToSessions(d.sessions, d.aiByTool))).total : null,
+  });
+  return {
+    work: bucket(filterByWorkType(perDevice, timeZone, "work")),
+    leisure: bucket(filterByWorkType(perDevice, timeZone, "leisure")),
+    total: bucket(perDevice),
+  };
+}
+
 /**
  * The unified timeline attributed by work type instead of by device: each
  * device's activity is classified (`classifySlices`, using its own

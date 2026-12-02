@@ -40,6 +40,8 @@ import {
   type AiOptions,
   getAttributedSessionsInRange,
   getClassifiedSessionsInRange,
+  getSessionBucketsInRange,
+  type TimeBucket,
   getMergedSessionsInRange,
   getWorkTypeSegmentsInRange,
 } from "./services/sessionsService.js";
@@ -420,34 +422,41 @@ export function createApp(deps: AppDependencies): Hono {
     // work time was spent in AI tools; without it the AI stamp isn't loaded.
     const aiOverlay = parseBooleanParam(c, "aiOverlay");
     if (aiOverlay instanceof Response) return aiOverlay;
-    const aiHolder: { overlay?: AiOverlay } = {};
-    const sessions = await getClassifiedSessionsInRange(
+    // ?modes=true (v1.47) adds the same summary for leisure and all time.
+    const modes = parseBooleanParam(c, "modes");
+    if (modes instanceof Response) return modes;
+    const buckets = await getSessionBucketsInRange(
       deps.devices,
       deps.events,
       bufferedStart,
       nowMs + 1,
       timeZone,
-      "work",
-      undefined,
-      aiOverlay ? { overlayOut: aiHolder } : undefined,
+      aiOverlay,
     );
 
     const devices = await deps.devices.list();
     const maxIdleThresholdMs = Math.max(30 * 60_000, ...devices.map((d) => d.idleThresholdMinutes * 60_000));
-    const live = liveView(sessions, nowMs, maxIdleThresholdMs, timeZone);
-    // AI time is a subset of past activity, so it is summed as-is: liveView would
-    // stretch the last interval up to "now", which is right for a running session
-    // but not for time spent in a tool.
-    const aiToday = aiHolder.overlay
-      ? dailyHours(aiHolder.overlay.total, todayKey, addDays(todayKey, 1), timeZone)[0]?.workedTimeMs ?? 0
-      : null;
+    const summarize = ({ sessions, aiSessions }: TimeBucket) => {
+      const live = liveView(sessions, nowMs, maxIdleThresholdMs, timeZone);
+      // AI time is a subset of past activity, so it is summed as-is: liveView would
+      // stretch the last interval up to "now", which is right for a running session
+      // but not for time spent in a tool.
+      const aiMs = aiSessions && (dailyHours(aiSessions, todayKey, addDays(todayKey, 1), timeZone)[0]?.workedTimeMs ?? 0);
+      return { live, ai: aiMs !== null ? { aiSeconds: aiMs / 1000 } : {} };
+    };
+    const summary = (bucket: TimeBucket) => {
+      const { live, ai } = summarize(bucket);
+      return { seconds: live.todayWorkedTimeMs / 1000, isActive: live.isActive, ...ai };
+    };
+    const work = summarize(buckets.work);
 
     return c.json({
       date: todayKey,
-      workSeconds: live.todayWorkedTimeMs / 1000,
-      isActive: live.isActive,
-      currentSessionSeconds: live.currentSessionMs / 1000,
-      ...(aiToday !== null ? { aiSeconds: aiToday / 1000 } : {}),
+      workSeconds: work.live.todayWorkedTimeMs / 1000,
+      isActive: work.live.isActive,
+      currentSessionSeconds: work.live.currentSessionMs / 1000,
+      ...work.ai,
+      ...(modes ? { leisure: summary(buckets.leisure), total: summary(buckets.total) } : {}),
     });
   });
 

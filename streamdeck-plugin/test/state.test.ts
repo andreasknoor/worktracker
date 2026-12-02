@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { DEFAULT_SETTINGS } from "../src/settings.js";
-import { INITIAL_STATE, applyResult, toViewModel } from "../src/state.js";
+import { INITIAL_STATE, applyResult, nextMode, parseMode, toViewModel } from "../src/state.js";
 
 const configured = { ...DEFAULT_SETTINGS, serverUrl: "https://a.app", token: "t" };
 const data = { date: "2026-03-09", workSeconds: 20520, isActive: true, currentSessionSeconds: 100 };
@@ -15,7 +15,7 @@ describe("state", () => {
     expect(toViewModel(s, configured, "2026-03-09")).toEqual({
       kind: "ring",
       offline: false,
-      view: { sec: 20520, target: 8 * 3600, active: true, aiSec: 0 },
+      view: { mode: "work", sec: 20520, target: 8 * 3600, active: true, aiSec: 0 },
     });
   });
 
@@ -36,7 +36,7 @@ describe("state", () => {
     expect(toViewModel(s, configured, "2026-03-09")).toEqual({
       kind: "ring",
       offline: true,
-      view: { sec: 20520, target: 8 * 3600, active: false, aiSec: 0 },
+      view: { mode: "work", sec: 20520, target: 8 * 3600, active: false, aiSec: 0 },
     });
   });
 
@@ -45,7 +45,7 @@ describe("state", () => {
     expect(toViewModel(s, configured, "2026-03-09")).toEqual({
       kind: "ring",
       offline: true,
-      view: { sec: 0, target: 8 * 3600, active: false, aiSec: 0 },
+      view: { mode: "work", sec: 0, target: 8 * 3600, active: false, aiSec: 0 },
     });
   });
 
@@ -60,12 +60,42 @@ describe("state", () => {
     expect(toViewModel(s, configured, "2026-03-10")).toEqual({
       kind: "ring",
       offline: false,
-      view: { sec: 0, target: 8 * 3600, active: false, aiSec: 0 },
+      view: { mode: "work", sec: 0, target: 8 * 3600, active: false, aiSec: 0 },
     });
   });
 
   it("prefers the setup screen over any state once settings are cleared", () => {
     const s = applyResult(INITIAL_STATE, { kind: "ok", data });
     expect(toViewModel(s, DEFAULT_SETTINGS, "2026-03-09")).toEqual({ kind: "unconfigured" });
+  });
+
+  describe("modes", () => {
+    const full = {
+      ...data,
+      aiSeconds: 60,
+      leisure: { seconds: 6840, isActive: false, aiSeconds: 120 },
+      total: { seconds: 25000, isActive: true, aiSeconds: 180 },
+    };
+    const view = (d: typeof data, mode: "work" | "leisure" | "total", date = "2026-03-09") => {
+      const vm = toViewModel(applyResult(INITIAL_STATE, { kind: "ok", data: d }), configured, date, mode);
+      return vm.kind === "ring" ? vm.view : null;
+    };
+
+    it("shows each mode's own time, activity and AI time", () => {
+      expect(view(full, "work")).toMatchObject({ mode: "work", sec: 20520, active: true, aiSec: 60 });
+      expect(view(full, "leisure")).toMatchObject({ mode: "leisure", sec: 6840, active: false, aiSec: 120 });
+      expect(view(full, "total")).toMatchObject({ mode: "total", sec: 25000, active: true, aiSec: 180, workShare: 0.75 });
+    });
+
+    it("falls back to work on an older server and shows 0:00 in the mode after midnight", () => {
+      expect(view(data, "leisure")).toMatchObject({ mode: "work", sec: 20520 });
+      expect(view(full, "leisure", "2026-03-10")).toMatchObject({ mode: "leisure", sec: 0 });
+      expect(view(full, "total", "2026-03-10")).toMatchObject({ mode: "total", sec: 0, workShare: 1 });
+    });
+
+    it("cycles work, leisure, total and parses unknown values as work", () => {
+      expect([nextMode("work"), nextMode("leisure"), nextMode("total")]).toEqual(["leisure", "total", "work"]);
+      expect([parseMode("total"), parseMode("x"), parseMode(undefined)]).toEqual(["total", "work", "work"]);
+    });
   });
 });

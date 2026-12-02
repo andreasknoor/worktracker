@@ -12,7 +12,7 @@ describe("fetchToday", () => {
     const result = await fetchToday(settings, fetchFn);
     expect(result).toEqual({ kind: "ok", data: body });
     const [url, init] = fetchFn.mock.calls[0]!;
-    expect(url).toBe("https://a.app/api/widget/today?aiOverlay=true");
+    expect(url).toBe("https://a.app/api/widget/today?aiOverlay=true&modes=true");
     expect(init.headers.Authorization).toBe("Bearer tok");
   });
 
@@ -67,5 +67,15 @@ describe("fetchToday: aiSeconds", () => {
     expect((await fetchToday(settings, respond(body({ aiSeconds: 120 })))).kind).toBe("ok");
     expect((await fetchToday(settings, respond(body({})))).kind).toBe("ok");
     expect((await fetchToday(settings, respond(body({ aiSeconds: "x" })))).kind).toBe("offline");
+  });
+});
+
+describe("fetchToday: modes", () => {
+  it("accepts well-formed leisure and total, rejects malformed ones", async () => {
+    const get = (extra: object) => fetchToday(settings, vi.fn().mockResolvedValue(json(200, { ...body, ...extra })));
+    const ok = { seconds: 5, isActive: false };
+    expect((await get({ leisure: ok, total: { ...ok, aiSeconds: 1 } })).kind).toBe("ok");
+    expect((await get({ leisure: { seconds: "5", isActive: false } })).kind).toBe("offline");
+    expect((await get({ total: null })).kind).toBe("offline");
   });
 });

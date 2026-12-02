@@ -120,3 +120,22 @@ describe("AI ring", () => {
     expect(renderRing({ ...base, aiSec: 30 })).not.toContain("AI ");
   });
 });
+
+describe("modes", () => {
+  const at = (mode: "leisure" | "total", sec: number, workShare?: number) =>
+    renderRing({ mode, sec, target: 8 * H, active: false, workShare });
+  it("draws leisure in orange with its name and no percentage", () => {
+    const svg = at("leisure", 2 * H);
+    expect(svg).toContain("#d95926");
+    expect(svg).not.toContain("#3987e5");
+    expect(svg).toContain(">Leisure<");
+    expect(svg).not.toContain("%");
+  });
+  it("splits the total ring by work share and has no overtime", () => {
+    const circ = 2 * Math.PI * 60;
+    const svg = at("total", 4 * H, 0.75);
+    expect(svg).toContain(`stroke="#d95926" stroke-width="11" stroke-dasharray="${(circ / 2).toFixed(2)} `);
+    expect(svg).toContain(`stroke="#3987e5" stroke-width="11" stroke-dasharray="${(circ * 0.375).toFixed(2)} `);
+    expect(at("total", 10 * H, 0.75)).not.toContain("#e5534b");
+  });
+});

@@ -238,3 +238,60 @@ describe("Widget API: token scope", () => {
     expect(await ctx.events.getEventsInRangeForDevice(device.id, today, noon + HOUR)).toHaveLength(0);
   });
 });
+
+/** Every 30 s: after an idle gap, a resumed session needs a second event within 60 s to count. */
+function every30s(fromMs: number, toMs: number): number[] {
+  const out: number[] = [];
+  for (let t = fromMs; t <= toMs; t += MINUTE / 2) out.push(t);
+  return out;
+}
+
+describe("Widget API: ?modes=true", () => {
+  let ctx: Ctx;
+  const get = async (query: string) => {
+    const response = await ctx.app.request(`/api/widget/today?${query}`, { headers: { Authorization: `Bearer ${WIDGET_TOKEN}` } });
+    return { status: response.status, body: await response.json() };
+  };
+
+  beforeEach(async () => {
+    process.env.WIDGET_API_TOKEN = WIDGET_TOKEN;
+    ctx = await setUp();
+    ctx.clock.nowMs = today + 14 * HOUR;
+    const device = await createDevice(ctx);
+    const work = every30s(today + 8 * HOUR, today + 10 * HOUR);
+    const leisure = every30s(today + 11 * HOUR, today + 12 * HOUR);
+    await ctx.events.insertEvents(device.id, work, "work", work.map((t) => (t <= today + 9 * HOUR ? "Claude" : null)));
+    await ctx.events.insertEvents(device.id, leisure, "leisure", leisure.map(() => "Claude"));
+  });
+
+  it("adds leisure and total without changing the work fields", async () => {
+    const plain = (await get("")).body;
+    const { body } = await get("modes=true");
+    expect(body).toEqual({
+      ...plain,
+      leisure: { seconds: 3600, isActive: false },
+      total: { seconds: 3 * 3600, isActive: false },
+    });
+    expect(plain.workSeconds).toBe(2 * 3600);
+    expect(plain).not.toHaveProperty("leisure");
+  });
+
+  it("reports AI time per mode, adding up to the total", async () => {
+    const { body } = await get("modes=true&aiOverlay=true");
+    expect(body.leisure.aiSeconds).toBeGreaterThan(0);
+    expect(body.aiSeconds).toBeGreaterThan(0);
+    expect(body.leisure.aiSeconds).toBeLessThanOrEqual(body.leisure.seconds);
+    expect(body.total.aiSeconds).toBe(body.aiSeconds + body.leisure.aiSeconds);
+  });
+
+  it("counts a work and a leisure device overlapping once in the total", async () => {
+    const other = await createDevice(ctx, "Windows");
+    await ctx.events.insertEvents(other.id, every30s(today + 9 * HOUR, today + 10 * HOUR), "leisure");
+    const { body } = await get("modes=true");
+    expect([body.workSeconds, body.leisure.seconds, body.total.seconds]).toEqual([7200, 7200, 10800]);
+  });
+
+  it("rejects an invalid value", async () => {
+    expect((await get("modes=maybe")).status).toBe(400);
+  });
+});
