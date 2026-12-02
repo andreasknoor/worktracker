@@ -11,6 +11,8 @@ struct TrackerConfig: Codable, Equatable {
     /// How captured time is classified, chosen in the menu (not in the
     /// settings dialog). Kept across restarts.
     var workTypeSetting: WorkTypeSetting = .server
+    /// Whether Teams calls count as activity; also chosen in the menu.
+    var detectCalls = true
 
     static let empty = TrackerConfig(serverBaseURL: "", apiKey: "", pollIntervalSeconds: 30)
 
@@ -21,7 +23,7 @@ struct TrackerConfig: Codable, Equatable {
 
 extension TrackerConfig {
     private enum CodingKeys: String, CodingKey {
-        case serverBaseURL, apiKey, pollIntervalSeconds, workTypeSetting
+        case serverBaseURL, apiKey, pollIntervalSeconds, workTypeSetting, detectCalls
     }
 
     /// Hand-written so a config file without `workTypeSetting` (written
@@ -34,6 +36,7 @@ extension TrackerConfig {
         apiKey = try container.decode(String.self, forKey: .apiKey)
         pollIntervalSeconds = try container.decode(Int.self, forKey: .pollIntervalSeconds)
         workTypeSetting = (try? container.decodeIfPresent(WorkTypeSetting.self, forKey: .workTypeSetting)) ?? .server
+        detectCalls = (try? container.decodeIfPresent(Bool.self, forKey: .detectCalls)) ?? true
     }
 }
 

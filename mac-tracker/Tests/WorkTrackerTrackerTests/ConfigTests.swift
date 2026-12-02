@@ -37,8 +37,10 @@ final class ConfigTests: XCTestCase {
         XCTAssertEqual(saved.workTypeSetting, .server)
 
         saved.workTypeSetting = .leisure
+        saved.detectCalls = false
         try ConfigStore.save(saved, to: tempURL)
         XCTAssertEqual(ConfigStore.load(from: tempURL).workTypeSetting, .leisure)
+        XCTAssertFalse(ConfigStore.load(from: tempURL).detectCalls)
     }
 
     func test_load_aConfigWrittenBeforeWorkTypeSettingExisted_keepsTheApiKey() throws {
@@ -50,6 +52,7 @@ final class ConfigTests: XCTestCase {
 
         XCTAssertEqual(loaded.apiKey, "wtk_live_x")
         XCTAssertEqual(loaded.pollIntervalSeconds, 45)
+        XCTAssertTrue(loaded.detectCalls)
         XCTAssertEqual(loaded.workTypeSetting, .server)
     }
 

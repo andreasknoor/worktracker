@@ -26,6 +26,12 @@ enum TrackerConstants {
     /// The file the Claude Code hook touches, in the same folder as `config.json`.
     static let claudeCodeHeartbeatFileName = "claude-code-heartbeat"
 
+    /// A detected call stops counting after this long without any input.
+    static let maxCallWithoutInputSeconds: TimeInterval = 4 * 3600
+
+    /// Durations offered for an in-person meeting in the menu.
+    static let manualMeetingMinutes = [30, 60, 90, 120]
+
     /// Per-request network timeout. Shorter than a flush interval times a
     /// few, so a hung connection can't stall syncing for long.
     static let requestTimeoutSeconds: TimeInterval = 30

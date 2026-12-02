@@ -21,6 +21,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     /// Held for the life of the process; the OS releases the flock on exit.
     private var instanceLockFileDescriptor: Int32 = -1
 
+    private let microphoneUse: MicrophoneUseSource = CoreAudioMicrophoneUseSource()
+    private var manualMeeting: ManualMeeting?
+
     private var idleMonitor: IdleMonitor?
     private var flushTimer: Timer?
     private var pendingCountForDisplay = 0
@@ -50,14 +53,18 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         statusBarController = StatusBarController(initialConfig: config)
         statusBarController.onSettingsSaved = { [weak self] newConfig in
             guard let self else { return }
-            // The settings dialog doesn't edit the work type setting.
+            // The settings dialog doesn't edit the settings chosen in the menu.
             var merged = newConfig
             merged.workTypeSetting = self.config.workTypeSetting
+            merged.detectCalls = self.config.detectCalls
             self.applyConfig(merged)
         }
         statusBarController.onWorkTypeSettingSelected = { [weak self] setting in
             self?.selectWorkTypeSetting(setting)
         }
+        statusBarController.onManualMeetingStarted = { [weak self] minutes in self?.startManualMeeting(minutes: minutes) }
+        statusBarController.onManualMeetingEnded = { [weak self] in self?.endManualMeeting() }
+        statusBarController.onDetectCallsToggled = { [weak self] in self?.toggleDetectCalls() }
         // Every accepted event batch reports the device's current mode (e.g.
         // after a change in the dashboard). Only the controller is touched
         // here, off the main thread; the menu refreshes after each flush.
@@ -101,6 +108,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     /// activity tick. On a graceful quit there's no reason to accept even
     /// that small window of data loss, so force a final write here.
     func applicationWillTerminate(_ notification: Notification) {
+        recordManualMeeting()
         activityQueue?.persistNow()
     }
 
@@ -118,6 +126,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         serverIgnoresAiTools = false
         refreshTrackingModeMenu()
         refreshAIMenu()
+        refreshMeetingMenu(callActive: false)
 
         guard config.isConfigured else {
             statusBarController.update(
@@ -131,7 +140,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
         idleMonitor = IdleMonitor(
             idleTimeSource: CGEventIdleTimeSource(),
-            pollInterval: pollInterval
+            pollInterval: pollInterval,
+            onTick: { [weak self] idleSeconds in self?.recordMeeting(idleSeconds: idleSeconds) }
         ) { [weak self] in
             self?.recordActivity()
         }
@@ -213,6 +223,69 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         )
     }
 
+    /// Runs on every poll tick. Meetings count without any input: announced
+    /// ones always, detected calls only where the input didn't already count.
+    private func recordMeeting(idleSeconds: TimeInterval) {
+        recordManualMeeting()
+        let callActive = config.detectCalls && MeetingDetector.isCall(
+            bundleIdsUsingMicrophone: microphoneUse.bundleIdsUsingMicrophone(), secondsSinceLastInput: idleSeconds
+        )
+        let inputCounts = shouldRecordActivity(
+            secondsSinceLastInput: idleSeconds, pollInterval: TimeInterval(config.pollIntervalSeconds)
+        )
+        if callActive, manualMeeting == nil, !inputCounts {
+            enqueueMeetingTimestamps([Date()])
+        }
+        refreshMeetingMenu(callActive: callActive)
+    }
+
+    private func recordManualMeeting() {
+        guard manualMeeting != nil else { return }
+        let now = Date()
+        // At most 30 s apart, so the server's resume confirmation always sees a follow-up.
+        let step = min(30, TimeInterval(config.pollIntervalSeconds))
+        enqueueMeetingTimestamps(manualMeeting?.takeTimestamps(now: now, step: step) ?? [])
+        if manualMeeting?.isOver(now: now) == true { manualMeeting = nil }
+    }
+
+    /// No AI tool: which app is in front says nothing while nobody types.
+    private func enqueueMeetingTimestamps(_ timestamps: [Date]) {
+        guard !timestamps.isEmpty else { return }
+        for timestamp in timestamps {
+            activityQueue.enqueue(timestamp, workType: config.workTypeSetting.stampedWorkType, aiTool: nil)
+        }
+        statusBarController.update(
+            isActive: true, pendingCount: activityQueue.pendingCount,
+            lastSuccessfulSyncAt: activityQueue.lastSuccessfulSyncAt, lastError: activityQueue.lastError
+        )
+    }
+
+    private func startManualMeeting(minutes: Int) {
+        guard config.isConfigured else { return showAlert("Not configured", "Open Settings… first.") }
+        recordManualMeeting()
+        manualMeeting = ManualMeeting(start: Date(), duration: TimeInterval(minutes * 60))
+        recordManualMeeting()
+        refreshMeetingMenu(callActive: false)
+    }
+
+    private func endManualMeeting() {
+        recordManualMeeting()
+        manualMeeting = nil
+        refreshMeetingMenu(callActive: false)
+    }
+
+    private func toggleDetectCalls() {
+        config.detectCalls.toggle()
+        try? ConfigStore.save(config, to: configFileURL)
+        refreshMeetingMenu(callActive: false)
+    }
+
+    private func refreshMeetingMenu(callActive: Bool) {
+        statusBarController.updateMeeting(
+            manualEnd: manualMeeting?.end, callActive: callActive, detectCalls: config.detectCalls
+        )
+    }
+
     private func flushQueue() {
         let queue = activityQueue!
         let client = apiClient
@@ -234,6 +307,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     /// Purely local and instant: events captured from now on are stamped
     /// with the new setting, nothing already queued changes.
     private func selectWorkTypeSetting(_ setting: WorkTypeSetting) {
+        recordManualMeeting() // time up to now keeps the old setting
         config.workTypeSetting = setting
         try? ConfigStore.save(config, to: configFileURL)
         refreshTrackingModeMenu()

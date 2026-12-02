@@ -6,7 +6,7 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 
 WorkTracker is a personal work-time tracker: lightweight desktop trackers record
 keyboard/mouse activity timestamps only (never key content or window titles; the
-Mac tracker alone also stamps the label of a matched AI tool, see below), a
+Mac tracker alone also stamps the label of a matched AI tool and counts meetings, see below), a
 Node.js/TypeScript server turns those timestamps into work sessions, and a
 dashboard visualizes them.
 
@@ -216,6 +216,10 @@ tray shell) has never been run outside Windows — see
   card, inner bar, timeline strip) and "AI time only" (`?aiOnly=true`), both added in
   `withStatsParams`; the target-balance and rhythm fetches deliberately ignore them. The
   list editor is the sparkles modal (`/api/settings/ai-tracking`).
+- **Meetings count as activity (v1.41, Mac tracker only).** `MeetingDetection.swift`:
+  microphone use by Teams/browsers (CoreAudio process list, no audio read) and
+  in-person meetings announced in the menu (backfilled after sleep) enqueue
+  ordinary timestamps without an AI tool; the server can't tell them apart.
 - **Widget API for the Stream Deck plugin.** `GET /api/widget/today` is
   guarded by `requireWidgetToken` (shared `WIDGET_API_TOKEN` env var, sha256 +
   `timingSafeEqual`; unset = every request `401`), registered on **both**

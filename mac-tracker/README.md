@@ -56,6 +56,17 @@ instant, works offline (each queued event carries the setting it was
 captured under), survives restarts, and never changes time already tracked.
 The dashboard's mode only applies while this is on "As defined on server".
 
+**Meetings** (v1.41): talking produces no keyboard or mouse input, so two
+other signals count as activity. *Calls*: while Teams or a browser (for Teams
+in the browser) has the microphone open, the tracker records activity as usual.
+It reads only which processes use the microphone, never audio; matching
+happens on the Mac and nothing about it is sent. This needs macOS 14.2 and no
+permission, stops after 4 hours without input, and can be switched off in the
+**Meeting** submenu. Any browser microphone use counts. *In person*: choose
+"In a meeting for … minutes" there; time asleep (lid closed) is filled in on
+wake, up to the chosen end. Quitting the tracker ends it. Meeting time is
+stamped with the tracking mode, never with an AI tool.
+
 **AI tools menu** (v1.39): "Mark frontmost app as AI tool…" adds the app you
 were just in (name and bundle id) to the server's list after a confirmation;
 this is the only time a bundle id leaves the Mac. "Install Claude Code
@@ -125,6 +136,7 @@ Configuration and the pending-events queue are stored at
 - `scripts/install-claude-code-hook.sh` — installs/removes the Claude Code heartbeat hooks (tested in `../test/scripts/claudeCodeHook.test.ts`).
 - `Config.swift` — `TrackerConfig` (server URL, API key, poll interval, work type setting) and its JSON persistence.
 - `IdleMonitor.swift` — the pure "was the user active during this poll window" decision (`shouldRecordActivity`), plus the real `CGEventSource`-backed timer loop.
+- `MeetingDetection.swift` — microphone-use source, the call rule and the announced in-person meeting.
 - `ActivityQueue.swift` — persisted queue of not-yet-sent timestamps (each with its work type and AI tool); survives quits and network blips.
 - `APIClient.swift` — `POST /api/events`, batched, Bearer-authenticated, with the batch's work type and per-event AI tools; `GET /api/tracker/mode`; `GET /api/tracker/ai-config`.
 - `TrackingMode.swift` — the work type setting, the server's tracking-mode values and `TrackingModeController` (mirrors the server mode for the menu: startup read, server-reported updates).

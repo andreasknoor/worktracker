@@ -16,6 +16,12 @@ final class StatusBarController {
     private let aiToolMenuItem: NSMenuItem
     private let aiToolErrorMenuItem: NSMenuItem
     private var trackingModeItems: [WorkTypeSetting: NSMenuItem] = [:]
+    private let meetingMenuItem = NSMenuItem(title: "Meeting", action: nil, keyEquivalent: "")
+    private let endMeetingItem = NSMenuItem(title: "End meeting now", action: nil, keyEquivalent: "")
+    private let detectCallsItem = NSMenuItem(title: "Count Teams/browser calls automatically", action: nil, keyEquivalent: "")
+    var onManualMeetingStarted: ((Int) -> Void)?
+    var onManualMeetingEnded: (() -> Void)?
+    var onDetectCallsToggled: (() -> Void)?
     var onSettingsSaved: ((TrackerConfig) -> Void)?
     var onWorkTypeSettingSelected: ((WorkTypeSetting) -> Void)?
     var onMarkFrontmostAppAsAITool: (() -> Void)?
@@ -82,6 +88,25 @@ final class StatusBarController {
         trackingModeMenuItem.submenu = trackingModeMenu
         menu.addItem(trackingModeMenuItem)
         menu.addItem(trackingModeErrorMenuItem)
+
+        let meetingMenu = NSMenu()
+        meetingMenu.autoenablesItems = false
+        for minutes in TrackerConstants.manualMeetingMinutes {
+            let item = NSMenuItem(title: "In a meeting for \(minutes) minutes", action: #selector(startMeeting(_:)), keyEquivalent: "")
+            item.target = self
+            item.tag = minutes
+            meetingMenu.addItem(item)
+        }
+        endMeetingItem.target = self
+        endMeetingItem.action = #selector(endMeeting)
+        meetingMenu.addItem(endMeetingItem)
+        meetingMenu.addItem(.separator())
+        detectCallsItem.target = self
+        detectCallsItem.action = #selector(toggleDetectCalls)
+        meetingMenu.addItem(detectCallsItem)
+        meetingMenuItem.submenu = meetingMenu
+        menu.addItem(meetingMenuItem)
+
         menu.addItem(aiToolMenuItem)
         menu.addItem(aiToolErrorMenuItem)
 
@@ -111,6 +136,19 @@ final class StatusBarController {
         update(isActive: false, pendingCount: 0)
         updateTrackingMode(initialConfig.workTypeSetting, serverMode: nil, serverIgnoresWorkType: false)
         updateAITool(nil, enabled: false, serverIgnoresAiTools: false)
+        updateMeeting(manualEnd: nil, callActive: false, detectCalls: initialConfig.detectCalls)
+    }
+
+    /// `manualEnd` is when the meeting announced in the menu ends, if there is one.
+    func updateMeeting(manualEnd: Date?, callActive: Bool, detectCalls: Bool) {
+        if let manualEnd {
+            let time = DateFormatter.localizedString(from: manualEnd, dateStyle: .none, timeStyle: .short)
+            meetingMenuItem.title = "Meeting: until \(time)"
+        } else {
+            meetingMenuItem.title = callActive ? "Meeting: call detected" : "Meeting: none"
+        }
+        endMeetingItem.isEnabled = manualEnd != nil
+        detectCallsItem.state = detectCalls ? .on : .off
     }
 
     /// The AI tool stamped on the most recent event ("none" while the user
@@ -136,6 +174,9 @@ final class StatusBarController {
         trackingModeErrorMenuItem.isHidden = !serverIgnoresWorkType
     }
 
+    @objc private func startMeeting(_ sender: NSMenuItem) { onManualMeetingStarted?(sender.tag) }
+    @objc private func endMeeting() { onManualMeetingEnded?() }
+    @objc private func toggleDetectCalls() { onDetectCallsToggled?() }
     @objc private func markFrontmostApp() { onMarkFrontmostAppAsAITool?() }
     @objc private func installHook() { onInstallClaudeCodeHook?() }
 

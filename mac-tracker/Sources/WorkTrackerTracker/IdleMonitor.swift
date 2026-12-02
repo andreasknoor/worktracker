@@ -40,11 +40,17 @@ final class IdleMonitor {
     private let idleTimeSource: SystemIdleTimeSource
     private let pollInterval: TimeInterval
     private let onActive: () -> Void
+    /// Called on every tick, active or not, with the seconds since the last input.
+    private let onTick: (TimeInterval) -> Void
     private var timer: Timer?
 
-    init(idleTimeSource: SystemIdleTimeSource, pollInterval: TimeInterval, onActive: @escaping () -> Void) {
+    init(
+        idleTimeSource: SystemIdleTimeSource, pollInterval: TimeInterval,
+        onTick: @escaping (TimeInterval) -> Void = { _ in }, onActive: @escaping () -> Void
+    ) {
         self.idleTimeSource = idleTimeSource
         self.pollInterval = pollInterval
+        self.onTick = onTick
         self.onActive = onActive
     }
 
@@ -64,6 +70,7 @@ final class IdleMonitor {
 
     private func tick() {
         let idleSeconds = idleTimeSource.secondsSinceLastInput()
+        onTick(idleSeconds)
         if shouldRecordActivity(secondsSinceLastInput: idleSeconds, pollInterval: pollInterval) {
             onActive()
         }
