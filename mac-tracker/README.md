@@ -68,9 +68,46 @@ read or sent. Claude Code runs inside other apps, so it counts when its hook
 has touched `claude-code-heartbeat` (same folder) within the configured
 window and one of the configured host apps (a terminal, an editor, the
 Claude app) is in front. The menu shows the tool of the most recent event
-("AI tool: …") and warns if the server is too old to store it. Hook setup:
-see the Claude Code hook section below once it exists; without the hook only
-the listed apps count.
+("AI tool: …") and warns if the server is too old to store it. Without the
+Claude Code hook (next section) only the listed apps count.
+
+### Claude Code hook (once per Mac)
+
+Claude Code time is recognized through three user-level Claude Code hooks
+(`UserPromptSubmit`, `PreToolUse`, `Stop`) that only touch
+`~/Library/Application Support/WorkTracker/claude-code-heartbeat`. They read
+nothing from the session and make no network calls. Being user-level, they
+apply to the CLI, the IDE extensions and the Claude desktop app's Code tab.
+Install them on every Mac that runs the tracker:
+
+```sh
+sh scripts/install-claude-code-hook.sh --dry-run   # show what would change
+sh scripts/install-claude-code-hook.sh             # install; safe to re-run
+sh scripts/install-claude-code-hook.sh --uninstall # remove exactly these hooks
+```
+
+The script merges into `~/.claude/settings.json`, keeps everything already in
+it (other hooks included), backs the file up first
+(`settings.json.bak-<timestamp>`) and refuses a file that isn't valid JSON.
+It needs `python3` (Xcode command line tools). Restart running Claude Code
+sessions afterwards; `/hooks` in Claude Code lists what's active.
+
+Without the script, add this to the `hooks` object in `~/.claude/settings.json`
+(merge it into an existing `Stop` list rather than replacing it):
+
+```json
+"hooks": {
+  "UserPromptSubmit": [{ "matcher": "", "hooks": [{ "type": "command", "command": "mkdir -p \"$HOME/Library/Application Support/WorkTracker\" && touch \"$HOME/Library/Application Support/WorkTracker/claude-code-heartbeat\" || true" }] }],
+  "PreToolUse":       [{ "matcher": "", "hooks": [{ "type": "command", "command": "mkdir -p \"$HOME/Library/Application Support/WorkTracker\" && touch \"$HOME/Library/Application Support/WorkTracker/claude-code-heartbeat\" || true" }] }],
+  "Stop":             [{ "matcher": "", "hooks": [{ "type": "command", "command": "mkdir -p \"$HOME/Library/Application Support/WorkTracker\" && touch \"$HOME/Library/Application Support/WorkTracker/claude-code-heartbeat\" || true" }] }]
+}
+```
+
+To check it: send a prompt in Claude Code, then `ls -l ~/Library/Application\ Support/WorkTracker/claude-code-heartbeat`
+shows a fresh modification time; with a host app (Terminal, iTerm2, Ghostty,
+VS Code, Cursor, the Claude app) in front, the tracker's menu says
+"AI tool: Claude Code" for as long as the freshness window (default 10
+minutes, set in the dashboard) lasts.
 
 Configuration and the pending-events queue are stored at
 `~/Library/Application Support/WorkTracker/`.
@@ -78,6 +115,7 @@ Configuration and the pending-events queue are stored at
 ## Structure
 
 - `AITracking.swift` — the AI tool list (`AITrackingConfig`, with its `ai-config.json` cache), the pure detection rule (`AIToolDetector`) and its sources (frontmost app, hook heartbeat file).
+- `scripts/install-claude-code-hook.sh` — installs/removes the Claude Code heartbeat hooks (tested in `../test/scripts/claudeCodeHook.test.ts`).
 - `Config.swift` — `TrackerConfig` (server URL, API key, poll interval, work type setting) and its JSON persistence.
 - `IdleMonitor.swift` — the pure "was the user active during this poll window" decision (`shouldRecordActivity`), plus the real `CGEventSource`-backed timer loop.
 - `ActivityQueue.swift` — persisted queue of not-yet-sent timestamps (each with its work type and AI tool); survives quits and network blips.

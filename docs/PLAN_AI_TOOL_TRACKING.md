@@ -1,7 +1,8 @@
 # Plan: Tracking Time Spent in AI Tools
 
 Status: **Phase 1 (server + core) implemented in v1.35, phase 2 (Mac
-tracker) in v1.36**, written 2026-12-01 against v1.34; phases 3-5 open. Decisions taken on 2026-12-02: the Claude Code
+tracker) in v1.36, phase 3 (Claude Code hook) in v1.37**, written 2026-12-01
+against v1.34; phases 4-5 open. Decisions taken on 2026-12-02: the Claude Code
 heuristic below is good enough; the AI app list lives on the server and is
 edited in the dashboard; the dashboard gets an optional AI **overlay** and a
 separate **"AI time only" filter**.
@@ -84,7 +85,11 @@ A user-level hook in `~/.claude/settings.json` (merged into the existing
 "Stop":             [{ "matcher": "", "hooks": [{ "type": "command", "command": "..." }] }]
 ```
 
-The script is one line: `touch "$HOME/Library/Application Support/WorkTracker/claude-code-heartbeat"`.
+There is no script file: the hook command itself is the one-liner
+`mkdir -p "$HOME/Library/Application Support/WorkTracker" && touch "$HOME/Library/Application Support/WorkTracker/claude-code-heartbeat" || true`
+(the `mkdir` covers a Mac whose tracker hasn't created the folder yet,
+`|| true` keeps a failure from ever disturbing a Claude Code session). So
+installing means only merging a JSON snippet into `~/.claude/settings.json`.
 The tracker reads the file's modification time; "fresh" means newer than
 `freshnessSeconds` (default 600 s, covering reading a long answer before the
 next prompt).
@@ -94,10 +99,11 @@ the hook, works offline, adds no latency to Claude Code, and keeps a single
 pipeline (the tracker) as the only writer of events. User-level hooks apply
 to the CLI, the IDE extensions and the desktop app's Code tab alike.
 
-Setup is a documented manual step at first (script in
-`mac-tracker/scripts/`, snippet in `mac-tracker/README.md`); a menu item
-"Install Claude Code hook…" that writes the script and merges the settings
-is an optional later phase.
+Setup is `mac-tracker/scripts/install-claude-code-hook.sh` (idempotent;
+merges into the settings, keeping everything in them; backs the file up;
+`--dry-run` and `--uninstall`), or the snippet in `mac-tracker/README.md` by
+hand. A menu item "Install Claude Code hook…" in the tracker is an optional
+later phase.
 
 ### 2. Mac tracker
 
@@ -282,8 +288,11 @@ time (overlay and filter)".
    `ActivityQueueTests`, `APIClientTests`). Rebuild and install the app
    after the v1.35+ server is deployed, otherwise the menu warns that the
    server ignores AI tools.
-3. **Claude Code hook**: script + settings snippet, README; install on this
-   Mac. Verify via the menu line ("AI: Claude Code") and a test event.
+3. **Claude Code hook** (done, v1.37): installer script with tests
+   (`test/scripts/claudeCodeHook.test.ts`), README section, installed on the
+   development Mac. Still to verify there, once the tracker with phase 2 is
+   running: the menu line says "AI tool: Claude Code" after a prompt, with
+   a host app in front.
 4. **Dashboard**: an "AI overlay" toggle (KPI, per-tool breakdown, timeline
    band, AI share in the bars) and a separate "AI time only" toggle, both
    persisted like the other view state; an editor for the AI tool list
