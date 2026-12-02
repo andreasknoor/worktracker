@@ -3,7 +3,9 @@ import { DEFAULT_SETTINGS, applySettings, isConfigured } from "../src/settings.j
 
 describe("settings", () => {
   it("starts with 8 h target, 60 s interval and no server/token", () => {
-    expect(DEFAULT_SETTINGS).toEqual({ serverUrl: "", token: "", targetHours: 8, intervalSeconds: 60 });
+    expect(DEFAULT_SETTINGS).toEqual({
+      serverUrl: "", token: "", targetHours: 8, intervalSeconds: 60, timeFontSize: 36, aiFontSize: 17, percentFontSize: 17,
+    });
   });
 
   it("keeps defaults when only URL and token are entered", () => {
@@ -43,6 +45,16 @@ describe("settings", () => {
     expect(applySettings(prev, { intervalSeconds: 15 }).intervalSeconds).toBe(15);
     expect(applySettings(prev, { intervalSeconds: 900 }).intervalSeconds).toBe(900);
     expect(applySettings(prev, { intervalSeconds: 60.5 }).intervalSeconds).toBe(30);
+  });
+
+  it("limits the text sizes and rejects anything else", () => {
+    expect(applySettings(DEFAULT_SETTINGS, { timeFontSize: 44, aiFontSize: 10, percentFontSize: 22 })).toMatchObject({
+      timeFontSize: 44, aiFontSize: 10, percentFontSize: 22,
+    });
+    for (const bad of [0, 99, 20.5, "20", null]) {
+      const s = applySettings(DEFAULT_SETTINGS, { timeFontSize: bad, aiFontSize: bad, percentFontSize: bad });
+      expect(s, String(bad)).toEqual(DEFAULT_SETTINGS);
+    }
   });
 
   it("accepts https URLs and http://localhost only, and strips trailing slashes", () => {

@@ -2,7 +2,9 @@
 
 One Stream Deck key ("Today") that shows today's tracked **work** time as an
 hour ring: one segment per hour of the daily target, time in the center,
-percentage below, overtime as a red second lap. Pressing the key opens the
+percentage below, overtime as a red second lap, and time in AI tools as a thin
+inner ring (same scale, full = daily target) with its value above the time. The
+dot in the top-left corner is green while a session is running. Pressing the key opens the
 dashboard and refreshes. macOS only; a standalone npm project, not part of the
 root workspace. Design and decisions: `docs/PLAN_STREAM_DECK_PLUGIN.md`.
 
@@ -14,7 +16,9 @@ root workspace. Design and decisions: `docs/PLAN_STREAM_DECK_PLUGIN.md`.
    The token only grants `GET /api/widget/today` (see `docs/API_CONTRACT.md`).
 2. Install the plugin (below), drag **WorkTracker → Today** onto a key.
 3. In the key's inspector enter server URL, token, daily target (1-16 h, half-hour
-   steps, default 8) and refresh interval (15-900 s, default 60). The settings are
+   steps, default 8), refresh interval (15-900 s, default 60) and the text sizes of
+   time, AI time and percentage (upper limits: text that would touch the ring is
+   shrunk, e.g. from 10 h on). The settings are
    global (one server) and the token is stored in plain text in Stream Deck's
    settings on this Mac.
 

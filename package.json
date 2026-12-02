@@ -1,6 +1,6 @@
 {
   "name": "worktracker",
-  "version": "1.44",
+  "version": "1.46",
   "private": true,
   "type": "module",
   "workspaces": [

@@ -1,7 +1,7 @@
 import { describe, expect, it, vi } from "vitest";
 import { fetchToday } from "../src/api.js";
 
-const settings = { serverUrl: "https://a.app", token: "tok", targetHours: 8, intervalSeconds: 60 };
+const settings = { serverUrl: "https://a.app", token: "tok", targetHours: 8, intervalSeconds: 60, timeFontSize: 36, aiFontSize: 17, percentFontSize: 17 };
 const body = { date: "2026-03-09", workSeconds: 20520, isActive: true, currentSessionSeconds: 1830 };
 
 const json = (status: number, data: unknown) => new Response(JSON.stringify(data), { status });

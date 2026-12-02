@@ -5,9 +5,27 @@ export interface PluginSettings {
   token: string;
   targetHours: number;
   intervalSeconds: number;
+  /** Text sizes on the key (px of its 144 px image); the renderer shrinks what wouldn't fit. */
+  timeFontSize: number;
+  aiFontSize: number;
+  percentFontSize: number;
 }
 
-export const DEFAULT_SETTINGS: PluginSettings = { serverUrl: "", token: "", targetHours: 8, intervalSeconds: 60 };
+export const FONT_SIZE_LIMITS = {
+  timeFontSize: { min: 24, max: 44 },
+  aiFontSize: { min: 10, max: 22 },
+  percentFontSize: { min: 10, max: 22 },
+} as const;
+
+export const DEFAULT_SETTINGS: PluginSettings = {
+  serverUrl: "",
+  token: "",
+  targetHours: 8,
+  intervalSeconds: 60,
+  timeFontSize: 36,
+  aiFontSize: 17,
+  percentFontSize: 17,
+};
 
 export function isConfigured(s: PluginSettings): boolean {
   return s.serverUrl !== "" && s.token !== "";
@@ -49,6 +67,12 @@ export function applySettings(previous: PluginSettings, raw: unknown): PluginSet
 
   const interval = input.intervalSeconds;
   if (typeof interval === "number" && Number.isInteger(interval) && interval >= 15 && interval <= 900) next.intervalSeconds = interval;
+
+  for (const key of Object.keys(FONT_SIZE_LIMITS) as (keyof typeof FONT_SIZE_LIMITS)[]) {
+    const size = input[key];
+    const { min, max } = FONT_SIZE_LIMITS[key];
+    if (typeof size === "number" && Number.isInteger(size) && size >= min && size <= max) next[key] = size;
+  }
 
   return next;
 }

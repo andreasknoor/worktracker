@@ -3,7 +3,7 @@ import type { FetchResult } from "../src/api.js";
 import { TodayController } from "../src/controller.js";
 import { DEFAULT_SETTINGS, type PluginSettings } from "../src/settings.js";
 
-const configured: PluginSettings = { serverUrl: "https://a.app", token: "t", targetHours: 8, intervalSeconds: 60 };
+const configured: PluginSettings = { serverUrl: "https://a.app", token: "t", targetHours: 8, intervalSeconds: 60, timeFontSize: 36, aiFontSize: 17, percentFontSize: 17 };
 const ok = (workSeconds: number, date = "2026-03-09"): FetchResult => ({
   kind: "ok",
   data: { date, workSeconds, isActive: true, currentSessionSeconds: 10 },
@@ -96,6 +96,18 @@ describe("TodayController", () => {
     controller.stop();
   });
 
+  it("redraws on a text size change without fetching", async () => {
+    const { env, fetch, render, controller } = setUp();
+    await controller.start();
+    const before = lastSvg(render);
+    env.settings = { ...configured, timeFontSize: 26 };
+    await controller.settingsChanged();
+    expect(fetch).toHaveBeenCalledTimes(1);
+    expect(lastSvg(render)).not.toBe(before);
+    expect(lastSvg(render)).toContain('font-size="26"');
+    controller.stop();
+  });
+
   it("refresh() fetches right away", async () => {
     const { fetch, controller } = setUp();
     await controller.start();
@@ -172,7 +184,7 @@ describe("TodayController", () => {
     env.result = { kind: "offline" };
     await vi.advanceTimersByTimeAsync(60_000);
     expect(fetch).toHaveBeenCalledTimes(2);
-    expect(lastSvg(render)).toContain("translate(122 20)");
+    expect(lastSvg(render)).toContain("translate(130 14)");
     controller.stop();
   });
 });

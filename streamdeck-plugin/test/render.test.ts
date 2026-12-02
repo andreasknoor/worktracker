@@ -42,20 +42,27 @@ describe("ring", () => {
     expect(svg).toContain(">9:30<");
     expect(svg).toMatch(/fill="#e5534b"[^>]*>\+1:30</);
     // second lap = 1.5/8 of the circumference
-    const circ = 2 * Math.PI * 56;
+    const circ = 2 * Math.PI * 60;
     expect(svg).toContain(`stroke-dasharray="${(circ * (1.5 / 8)).toFixed(2)} ${circ.toFixed(2)}"`);
     // work arc is complete
     expect(svg).toContain(`stroke-dasharray="${circ.toFixed(2)} ${circ.toFixed(2)}"`);
   });
 
   it("colors the dot green while a session runs and grey otherwise", () => {
-    expect(ring(100, 8 * H, true)).toContain('r="4.5" fill="#34c26a"');
-    expect(ring(100, 8 * H, false)).toContain('r="4.5" fill="#8d939c"');
+    expect(ring(100, 8 * H, true)).toContain('r="6" fill="#34c26a"');
+    expect(ring(100, 8 * H, false)).toContain('r="6" fill="#8d939c"');
   });
 
-  it("uses a smaller font for double-digit hours", () => {
-    expect(ring(10 * H)).toContain('font-size="30"');
-    expect(ring(5 * H)).toContain('font-size="36"');
+  it("applies the text sizes, shrinking what would not fit", () => {
+    const size = (svg: string, t: string) => Number(new RegExp(`font-size="([\\d.]+)"[^>]*>${t}<`).exec(svg)![1]);
+    const fonts = { timeFontSize: 44, aiFontSize: 22, percentFontSize: 22 };
+    const at = (sec: number, aiSec: number, f = fonts) => renderRing({ sec, target: 8 * H, active: true, aiSec }, undefined, f);
+    expect(size(at(10 * H, 0), "10:00")).toBeLessThan(size(at(5 * H, 0), "5:00"));
+    // The requested sizes apply when they fit ...
+    const small = at(5 * H, H, { timeFontSize: 28, aiFontSize: 12, percentFontSize: 13 });
+    expect([size(small, "5:00"), size(small, "AI 1:00"), size(small, "63 %")]).toEqual([28, 12, 13]);
+    // ... and are reduced, not drawn over the ring, when they don't.
+    expect(size(at(10 * H, 9 * H), "AI 9:00")).toBeLessThan(22);
   });
 });
 
@@ -79,20 +86,33 @@ describe("view models", () => {
     expect(svg).toContain(">5:00<");
     expect(svg).not.toContain("#3987e5");
     expect(svg).not.toContain("#34c26a");
-    expect(svg).toContain("translate(122 20)"); // offline badge
+    expect(svg).toContain("translate(130 14)"); // offline badge
   });
 
   it("renders online in normal colors without a badge", () => {
     const svg = renderViewModel({ kind: "ring", view, offline: false });
     expect(svg).toContain("#3987e5");
-    expect(svg).not.toContain("translate(122 20)");
+    expect(svg).not.toContain("translate(130 14)");
   });
 });
 
-describe("AI share line", () => {
+describe("AI ring", () => {
   const base = { sec: 5 * H, target: 8 * H, active: true };
-  it("shows today's AI time under the percentage", () => {
+  it("shows today's AI time above the work time", () => {
     expect(renderRing({ ...base, aiSec: 90 * 60 })).toContain("AI 1:30");
+  });
+  it("draws the AI ring on the scale of the daily target", () => {
+    const circ = 2 * Math.PI * 49;
+    expect(renderRing({ ...base, aiSec: 2 * H })).toContain(`stroke-dasharray="${(circ / 4).toFixed(2)} ${circ.toFixed(2)}"`);
+  });
+  it("keeps the AI ring full beyond the target, with the real value as text", () => {
+    const circ = 2 * Math.PI * 49;
+    const svg = renderRing({ sec: 11 * H, target: 8 * H, active: true, aiSec: 9 * H });
+    expect(svg).toContain(`stroke-dasharray="${circ.toFixed(2)} ${circ.toFixed(2)}"`);
+    expect(svg).toContain(">AI 9:00<");
+  });
+  it("has no AI ring without AI time", () => {
+    expect(renderRing(base)).not.toContain('r="49"');
   });
   it("is hidden without AI time (or on an older server)", () => {
     expect(renderRing(base)).not.toContain("AI ");

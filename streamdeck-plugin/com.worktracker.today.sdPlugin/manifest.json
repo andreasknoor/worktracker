@@ -36,7 +36,7 @@
 		}
 	],
 	"UUID": "com.worktracker.today",
-	"Version": "1.44.0.0",
+	"Version": "1.46.0.0",
 	"SDKVersion": 3,
 	"Software": {
 		"MinimumVersion": "7.1"

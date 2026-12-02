@@ -27,6 +27,7 @@ export class TodayController {
   private state: State = INITIAL_STATE;
   private fetchTimer: ReturnType<typeof setInterval> | undefined;
   private idleTimer: ReturnType<typeof setInterval> | undefined;
+  private appliedFetchSettings = "";
   private inFlight = false;
   private idle = false;
   private idleUnreadableLogged = false;
@@ -54,12 +55,24 @@ export class TodayController {
 
   async settingsChanged(): Promise<void> {
     if (!this.running) return;
+    // Text sizes and target only change the picture: redraw at once, so moving
+    // a slider neither waits for nor causes requests.
+    if (this.fetchSettings() === this.appliedFetchSettings) {
+      await this.draw();
+      return;
+    }
     this.clearTimers();
     this.startTimers();
     await this.fetchNow();
   }
 
+  private fetchSettings(): string {
+    const { serverUrl, token, intervalSeconds } = this.deps.getSettings();
+    return JSON.stringify([serverUrl, token, intervalSeconds]);
+  }
+
   private startTimers(): void {
+    this.appliedFetchSettings = this.fetchSettings();
     const intervalMs = this.deps.getSettings().intervalSeconds * 1000;
     this.fetchTimer = setInterval(() => void this.scheduledTick(), intervalMs);
     this.idleTimer = setInterval(() => void this.idleTick(), IDLE_CHECK_INTERVAL_MS);
@@ -112,8 +125,9 @@ export class TodayController {
   }
 
   private async draw(): Promise<void> {
-    const vm = toViewModel(this.state, this.deps.getSettings(), this.deps.localDate());
-    const svg = renderViewModel(vm);
+    const settings = this.deps.getSettings();
+    const vm = toViewModel(this.state, settings, this.deps.localDate());
+    const svg = renderViewModel(vm, settings);
     if (svg === this.lastSvg) return;
     this.lastSvg = svg;
     this.deps.log(`render: ${vm.kind}${vm.kind === "ring" ? ` ${vm.view.sec}s offline=${vm.offline}` : ""}`);
