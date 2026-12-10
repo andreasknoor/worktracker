@@ -41,8 +41,8 @@
 
       "Bash(curl -s http://localhost:3000/*)",
       "Bash(curl -s -o /dev/null *http://localhost:3000/*)",
-      "Bash(curl -s https://worktracker-gray.vercel.app/*)",
-      "Bash(curl -s -o /dev/null *https://worktracker-gray.vercel.app/*)",
+      "Bash(curl -s https://worktracker.andreasknoor.com/*)",
+      "Bash(curl -s -o /dev/null *https://worktracker.andreasknoor.com/*)",
 
       "mcp__claude-in-chrome__tabs_context_mcp",
       "mcp__claude-in-chrome__tabs_create_mcp",

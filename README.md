@@ -36,7 +36,7 @@ development lives in `docs/IMPLEMENTATION_NOTES.md`.
 ## Status
 
 WorkTracker runs in production at
-[worktracker.accessible-places.org](https://worktracker.accessible-places.org) and
+[worktracker.andreasknoor.com](https://worktracker.andreasknoor.com/) and
 I use it daily to track my own work time.
 
 ## Architecture
