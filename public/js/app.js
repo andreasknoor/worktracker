@@ -96,6 +96,7 @@
   const COMPARE_STORAGE_KEY = "wtk_compare_period";
   const AI_OVERLAY_STORAGE_KEY = "wtk_ai_overlay";
   const AI_ONLY_STORAGE_KEY = "wtk_ai_only";
+  const PROJECT_STORAGE_KEY = "wtk_project";
 
   const state = {
     rangeDays: 7,        // used for stat tiles / trend / sessions; "all" resolves to a day count once first-activity is known
@@ -125,7 +126,16 @@
     compareEnabled: safeGetItem(COMPARE_STORAGE_KEY) === "1", // ghost bars for the previous period on the weekly overview chart
     aiOverlay: safeGetItem(AI_OVERLAY_STORAGE_KEY) === "1", // show AI-tool time as an overlay (v1.38)
     aiOnly: safeGetItem(AI_ONLY_STORAGE_KEY) === "1",       // count only time spent in AI tools
+    // Project filter (v1.51): "" = all, "none" = work time without a project,
+    // otherwise a project id. Project time is always work time.
+    project: safeGetItem(PROJECT_STORAGE_KEY) || "",
   };
+
+  function setProject(project) {
+    state.project = project || "";
+    if (state.project) safeSetItem(PROJECT_STORAGE_KEY, state.project);
+    else safeRemoveItem(PROJECT_STORAGE_KEY);
+  }
 
   function setAiOverlay(on) {
     state.aiOverlay = !!on;
@@ -197,6 +207,7 @@
 
     if (state.aiOverlay) params.set("aiOverlay", "true"); else params.delete("aiOverlay");
     if (state.aiOnly) params.set("aiOnly", "true"); else params.delete("aiOnly");
+    if (state.project) params.set("project", state.project); else params.delete("project");
 
     const query = params.toString();
     history.replaceState(null, "", query ? "?" + query : location.pathname);
@@ -228,6 +239,14 @@
     if (aiOverlay === "true" || aiOverlay === "false") setAiOverlay(aiOverlay === "true");
     const aiOnly = params.get("aiOnly");
     if (aiOnly === "true" || aiOnly === "false") setAiOnly(aiOnly === "true");
+
+    // Only a project the dashboard knows (loaded before this runs), so a
+    // stale link can't make every stats request fail with 404.
+    const project = params.get("project");
+    if (project === "none" || projectsCache.some(p => p.id === project)) {
+      setProject(project);
+      projectFilterSelect.value = state.project;
+    }
   }
 
   // Re-syncs the segmented-button / filter-chip aria-pressed state (and the
@@ -269,6 +288,7 @@
     if (state.workType !== "all") params.set("workType", state.workType);
     if (state.aiOnly) params.set("aiOnly", "true");
     if (state.aiOverlay) params.set("aiOverlay", "true");
+    if (state.project) params.set("project", state.project);
     return params;
   }
 
@@ -663,9 +683,10 @@
       parts.push('<text class="axis-label" x="' + (padL - 8) + '" y="' + (y + 3).toFixed(1) + '" text-anchor="end">' + Math.round(v) + 'h</text>');
     });
 
-    // A daily *work* target: meaningless against leisure-only bars, so it's
+    // A daily *work* target: meaningless against leisure-only bars or a
+    // single project's share of the day, so it's
     // hidden under the leisure filter.
-    if (targetHours <= maxHours && state.workType !== "leisure") {
+    if (targetHours <= maxHours && state.workType !== "leisure" && !state.project) {
       const ty = yFor(targetHours);
       parts.push('<line class="target-line" x1="' + padL + '" y1="' + ty.toFixed(1) + '" x2="' + (W - padR) + '" y2="' + ty.toFixed(1) + '"></line>');
       parts.push('<text class="target-label" x="' + (W - padR) + '" y="' + (ty - 5).toFixed(1) + '" text-anchor="end">8h work target</text>');
@@ -2313,6 +2334,253 @@
     banner.classList.add("visible");
   }
 
+  /* ---------- Projects: filter dropdown (header) and editor modal ---------- */
+  //
+  // docs/PLAN_PROJECT_TRACKING.md. The list (archived ones included) is
+  // cached for the filter, the URL bootstrap and the modal.
+
+  const PROJECT_COLORS = [
+    { name: "Teal", value: "#2bb3a3" },
+    { name: "Amber", value: "#e0a030" },
+    { name: "Violet", value: "#9b7be0" },
+    { name: "Rose", value: "#e5677d" },
+    { name: "Green", value: "#4caf50" },
+    { name: "Sky", value: "#3b9ae1" },
+    { name: "Orange", value: "#e07b39" },
+    { name: "Slate", value: "#8d939c" },
+  ];
+
+  let projectsCache = [];
+  let defaultProjectId = null;
+
+  async function fetchProjects() {
+    const data = await fetchJson("/api/projects?includeArchived=true");
+    projectsCache = data.projects;
+    defaultProjectId = data.defaultProjectId;
+    return data;
+  }
+
+  const projectFilterSelect = document.getElementById("projectFilter");
+
+  async function refreshProjectFilterDropdown() {
+    try {
+      await fetchProjects();
+    } catch (err) {
+      console.error(err);
+      return;
+    }
+    // A project deleted meanwhile (e.g. in another tab): fall back to all
+    // projects rather than let every stats request 404.
+    if (state.project && state.project !== "none" && !projectsCache.some(p => p.id === state.project)) {
+      setProject("");
+      updateUrlFromState();
+    }
+
+    projectFilterSelect.innerHTML = "";
+    const addOption = (parent, value, label) => {
+      const option = document.createElement("option");
+      option.value = value;
+      option.textContent = label;
+      parent.appendChild(option);
+    };
+    addOption(projectFilterSelect, "", "All projects");
+    projectsCache.filter(p => !p.archived).forEach(p => addOption(projectFilterSelect, p.id, p.name + (p.isDefault ? " (default)" : "")));
+    addOption(projectFilterSelect, "none", "No project");
+    const archived = projectsCache.filter(p => p.archived);
+    if (archived.length > 0) {
+      const group = document.createElement("optgroup");
+      group.label = "Archived";
+      archived.forEach(p => addOption(group, p.id, p.name));
+      projectFilterSelect.appendChild(group);
+    }
+    projectFilterSelect.value = state.project;
+    // Nothing to filter by until a project exists (a filter that's still set stays visible, so it can be cleared).
+    projectFilterSelect.hidden = projectsCache.length === 0 && !state.project;
+  }
+
+  projectFilterSelect.addEventListener("change", () => {
+    setProject(projectFilterSelect.value);
+    updateUrlFromState();
+    renderAll().catch(err => {
+      console.error(err);
+      showToast("Could not load dashboard data", true);
+    });
+  });
+
+  const projectsOverlay = document.getElementById("projectsOverlay");
+  setupModalFocusTrap(projectsOverlay);
+
+  function colorOptionsHtml(selected) {
+    const known = PROJECT_COLORS.some(c => c.value === selected);
+    return (known ? "" : '<option value="' + escapeHtml(selected) + '" selected>Custom</option>') +
+      PROJECT_COLORS.map(c =>
+        '<option value="' + c.value + '"' + (c.value === selected ? " selected" : "") + ">" + c.name + "</option>"
+      ).join("");
+  }
+
+  function renderProjectsModal() {
+    const active = projectsCache.filter(p => !p.archived);
+    const archived = projectsCache.filter(p => p.archived);
+
+    const defaultSelect = document.getElementById("projectDefaultSelect");
+    defaultSelect.innerHTML = '<option value="">No default project</option>' +
+      active.map(p => '<option value="' + p.id + '">' + escapeHtml(p.name) + "</option>").join("");
+    defaultSelect.value = defaultProjectId || "";
+
+    document.getElementById("projectsList").innerHTML = active.length === 0
+      ? '<div class="ai-placeholder">No projects yet.</div>'
+      : active.map((p, i) =>
+          '<div class="project-row" data-id="' + p.id + '">' +
+            '<span class="project-dot" style="background:' + escapeHtml(p.color) + '"></span>' +
+            '<input type="text" value="' + escapeHtml(p.name) + '" maxlength="40" aria-label="Name of ' + escapeHtml(p.name) + '" data-action="rename" autocomplete="off" data-form-type="other">' +
+            '<select class="device-filter-select" aria-label="Color of ' + escapeHtml(p.name) + '" data-action="color">' + colorOptionsHtml(p.color) + "</select>" +
+            '<span class="project-actions">' +
+              '<button type="button" class="icon-btn" data-action="up" aria-label="Move ' + escapeHtml(p.name) + ' up"' + (i === 0 ? " disabled" : "") + ">↑</button>" +
+              '<button type="button" class="icon-btn" data-action="down" aria-label="Move ' + escapeHtml(p.name) + ' down"' + (i === active.length - 1 ? " disabled" : "") + ">↓</button>" +
+              '<button type="button" class="btn" data-action="archive">Archive</button>' +
+            "</span>" +
+          "</div>"
+        ).join("");
+
+    document.getElementById("projectsArchivedField").hidden = archived.length === 0;
+    document.getElementById("projectsArchivedList").innerHTML = archived.map(p =>
+      '<div class="project-row archived" data-id="' + p.id + '">' +
+        '<span class="project-dot" style="background:' + escapeHtml(p.color) + '"></span>' +
+        "<span>" + escapeHtml(p.name) + "</span>" +
+        '<span class="project-actions">' +
+          '<button type="button" class="btn" data-action="unarchive">Restore</button>' +
+          '<button type="button" class="btn" data-action="delete">Delete…</button>' +
+        "</span>" +
+      "</div>"
+    ).join("");
+
+    const newColor = document.getElementById("projectNewColor");
+    if (!newColor.value || newColor.options.length === 0) {
+      // Suggest the first palette color no active project uses yet.
+      const used = new Set(active.map(p => p.color));
+      const suggestion = (PROJECT_COLORS.find(c => !used.has(c.value)) || PROJECT_COLORS[0]).value;
+      newColor.innerHTML = colorOptionsHtml(suggestion);
+    }
+  }
+
+  /** Runs one project change, then refreshes the modal, the filter and (if it can change numbers) the charts. */
+  async function applyProjectChange(request, okMessage, affectsNumbers) {
+    try {
+      await request();
+      if (okMessage) showToast(okMessage);
+    } catch (err) {
+      showToast(err && err.status === 409 ? "A project with that name already exists" :
+        err && err.status === 400 ? "Not accepted: check the name (1–40 characters)" : "Could not save the project", true);
+    }
+    await refreshProjectFilterDropdown();
+    renderProjectsModal();
+    if (affectsNumbers) renderAll().catch(err => console.error(err));
+  }
+
+  // Like fetchJson, but also for answers without a body (DELETE → 204).
+  const projectRequest = (path, method, body) => async () => {
+    const response = await fetch(path, {
+      method,
+      headers: { "Content-Type": "application/json" },
+      body: body === undefined ? undefined : JSON.stringify(body),
+    });
+    if (!response.ok) {
+      const err = new Error("Request to " + path + " failed (" + response.status + ")");
+      err.status = response.status;
+      throw err;
+    }
+  };
+
+  document.getElementById("projectsToggle").addEventListener("click", async () => {
+    try {
+      await fetchProjects();
+      document.getElementById("projectNewName").value = "";
+      document.getElementById("projectNewColor").innerHTML = "";
+      renderProjectsModal();
+      openModal(projectsOverlay);
+    } catch (err) {
+      showToast("Could not load projects", true);
+    }
+  });
+
+  document.getElementById("projectsClose").addEventListener("click", () => closeModal(projectsOverlay));
+  projectsOverlay.addEventListener("click", e => { if (e.target === projectsOverlay) closeModal(projectsOverlay); });
+
+  document.getElementById("projectDefaultSelect").addEventListener("change", evt => {
+    applyProjectChange(projectRequest("/api/projects/default", "PUT", { projectId: evt.target.value || null }), "Default project saved", false);
+  });
+
+  document.getElementById("projectAddBtn").addEventListener("click", () => {
+    const nameInput = document.getElementById("projectNewName");
+    const name = nameInput.value.trim();
+    if (!name) { showToast("Enter a project name", true); return; }
+    const color = document.getElementById("projectNewColor").value;
+    nameInput.value = "";
+    document.getElementById("projectNewColor").innerHTML = "";
+    applyProjectChange(projectRequest("/api/projects", "POST", { name, color }), "Project added", false);
+  });
+  document.getElementById("projectNewName").addEventListener("keydown", evt => {
+    if (evt.key === "Enter") document.getElementById("projectAddBtn").click();
+  });
+
+  function projectRowTarget(evt) {
+    const row = evt.target.closest(".project-row");
+    return row ? { id: row.getAttribute("data-id"), action: evt.target.getAttribute("data-action") } : null;
+  }
+
+  // Rename and recolor save on change (blur/Enter, or picking a color).
+  document.getElementById("projectsList").addEventListener("change", evt => {
+    const target = projectRowTarget(evt);
+    if (!target) return;
+    if (target.action === "rename") {
+      const name = evt.target.value.trim();
+      const current = projectsCache.find(p => p.id === target.id);
+      if (!name || (current && current.name === name)) { renderProjectsModal(); return; }
+      applyProjectChange(projectRequest("/api/projects/" + target.id, "PATCH", { name }), "Project renamed", false);
+    } else if (target.action === "color") {
+      applyProjectChange(projectRequest("/api/projects/" + target.id, "PATCH", { color: evt.target.value }), null, false);
+    }
+  });
+  document.getElementById("projectsList").addEventListener("keydown", evt => {
+    if (evt.key === "Enter" && evt.target.getAttribute("data-action") === "rename") evt.target.blur();
+  });
+
+  document.getElementById("projectsList").addEventListener("click", evt => {
+    const target = projectRowTarget(evt);
+    if (!target || evt.target.tagName !== "BUTTON") return;
+    if (target.action === "archive") {
+      applyProjectChange(projectRequest("/api/projects/" + target.id, "PATCH", { archived: true }), "Project archived", false);
+    } else if (target.action === "up" || target.action === "down") {
+      // Rewrites the whole active order as 0..n-1, which also repairs ties.
+      const active = projectsCache.filter(p => !p.archived);
+      const i = active.findIndex(p => p.id === target.id);
+      const j = target.action === "up" ? i - 1 : i + 1;
+      if (i < 0 || j < 0 || j >= active.length) return;
+      [active[i], active[j]] = [active[j], active[i]];
+      applyProjectChange(async () => {
+        await Promise.all(active.map((p, order) =>
+          p.sortOrder === order ? null : projectRequest("/api/projects/" + p.id, "PATCH", { sortOrder: order })()
+        ));
+      }, null, false);
+    }
+  });
+
+  document.getElementById("projectsArchivedList").addEventListener("click", evt => {
+    const target = projectRowTarget(evt);
+    if (!target || evt.target.tagName !== "BUTTON") return;
+    const project = projectsCache.find(p => p.id === target.id);
+    if (target.action === "unarchive") {
+      applyProjectChange(projectRequest("/api/projects/" + target.id, "PATCH", { archived: false }), "Project restored", false);
+    } else if (target.action === "delete" && project) {
+      const confirmed = confirm(
+        "Permanently delete \"" + project.name + "\"? This cannot be undone. " +
+        "Its tracked time stays in your totals, but counts as \"no project\".",
+      );
+      if (!confirmed) return;
+      applyProjectChange(projectRequest("/api/projects/" + target.id, "DELETE"), "Project deleted", true);
+    }
+  });
+
   /* ---------- Wiring: device filter dropdown (header) ---------- */
 
   const deviceFilterSelect = document.getElementById("deviceFilter");
@@ -2572,7 +2840,11 @@
   /* ---------- Initial render (after authentication) ---------- */
 
   ensureAuthenticated()
-    .then(() => refreshDeviceFilterDropdown().catch(err => console.error(err))) // clears a stale stored deviceId first, so later fetches don't 404 on it
+    // Clear a stale stored deviceId / project first, so later fetches don't 404 on them.
+    .then(() => Promise.all([
+      refreshDeviceFilterDropdown().catch(err => console.error(err)),
+      refreshProjectFilterDropdown().catch(err => console.error(err)),
+    ]))
     .then(() => {
       syncLive();
       setInterval(tickLive, 1000);

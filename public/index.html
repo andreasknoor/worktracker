@@ -19,6 +19,9 @@
       <select id="deviceFilter" class="device-filter-select" title="Filter by device" aria-label="Filter by device">
         <option value="">All devices</option>
       </select>
+      <select id="projectFilter" class="device-filter-select" title="Filter by project" aria-label="Filter by project" hidden>
+        <option value="">All projects</option>
+      </select>
       <button class="icon-btn" id="themeToggle" title="Toggle dark mode" aria-label="Toggle dark mode">
         <svg id="themeIcon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"></svg>
       </button>
@@ -26,6 +29,11 @@
         <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
           <rect x="4" y="4" width="16" height="12" rx="2"></rect>
           <path d="M8 20h8M12 16v4"></path>
+        </svg>
+      </button>
+      <button class="icon-btn" id="projectsToggle" title="Projects" aria-label="Projects">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+          <path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"></path>
         </svg>
       </button>
       <button class="icon-btn" id="aiToolsToggle" title="AI tools" aria-label="AI tools">
@@ -396,6 +404,39 @@
     <div class="modal-actions">
       <button class="btn" id="aiToolsCancel">Cancel</button>
       <button class="btn primary" id="aiToolsSave">Save</button>
+    </div>
+  </div>
+</div>
+
+<div class="modal-overlay" id="projectsOverlay">
+  <div class="modal" role="dialog" aria-modal="true" aria-labelledby="projectsTitle" tabindex="-1">
+    <h3 id="projectsTitle">Projects</h3>
+    <p class="modal-sub">Work time can belong to a project. The Mac tracker offers these projects in its menu; work time without an explicit choice goes to the default project. Changes apply from now on, never to time already tracked.</p>
+
+    <div class="field">
+      <label for="projectDefaultSelect">Default project</label>
+      <select id="projectDefaultSelect" class="device-filter-select project-default-select"></select>
+      <div class="hint">Changing it only affects time tracked from now on.</div>
+    </div>
+
+    <div class="field">
+      <label>Active projects</label>
+      <div id="projectsList"></div>
+      <div class="field-row project-add-row">
+        <input type="text" id="projectNewName" placeholder="Name" maxlength="40" autocomplete="off" data-form-type="other" aria-label="New project name">
+        <select id="projectNewColor" class="device-filter-select" aria-label="New project color"></select>
+        <button type="button" class="btn" id="projectAddBtn">Add project</button>
+      </div>
+    </div>
+
+    <div class="field" id="projectsArchivedField" hidden>
+      <label>Archived</label>
+      <div id="projectsArchivedList"></div>
+      <div class="hint">Archived projects keep their time but leave the tracker menu and the Stream Deck. Deleting one for good turns its time into "no project".</div>
+    </div>
+
+    <div class="modal-actions">
+      <button class="btn primary" id="projectsClose">Done</button>
     </div>
   </div>
 </div>

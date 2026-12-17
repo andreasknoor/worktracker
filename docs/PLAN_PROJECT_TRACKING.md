@@ -1,7 +1,7 @@
 # Plan: Tracking Time per Project
 
-Status: **phase 1 (server and core) implemented in v1.50**; phases 2–4
-open. Written 2026-12-17 against v1.48.
+Status: **phase 1 (server and core) implemented in v1.50, phase 2
+(dashboard) in v1.51**; phases 3–4 open. Written 2026-12-17 against v1.48.
 Prototype of the Stream Deck keys (ring variants for the view key, states of
 the switch key, both side by side, the switch key clickable):
 https://claude.ai/artifact/5tZBRbG6Tc7fcoRiHPyBzG

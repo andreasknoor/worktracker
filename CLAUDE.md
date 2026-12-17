@@ -228,7 +228,10 @@ tray shell) has never been run outside Windows — see
   before merging (only then is the stamp loaded); the widget adds per-project
   time with `?projects=true`. The list is maintained in the dashboard
   (`/api/projects`, archive before hard delete) and read by trackers from
-  `/api/tracker/projects`.
+  `/api/tracker/projects`. Dashboard (v1.51): folder-icon modal for the list
+  and the default, a header `<select>` for the filter (persisted, `?project=`
+  in the URL, added in `withStatsParams`; target-balance and rhythm ignore
+  it), and the 8h target line is hidden while it's set.
 - **Meetings count as activity (v1.41, Mac tracker only).** `MeetingDetection.swift`:
   microphone use by Teams/browsers (CoreAudio process list, no audio read) and
   in-person meetings announced in the menu (backfilled after sleep) enqueue
