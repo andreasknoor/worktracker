@@ -2,24 +2,27 @@ import type { FetchResult } from "./api.js";
 import { isIdle } from "./idle.js";
 import { renderViewModel } from "./render.js";
 import { isConfigured, type PluginSettings } from "./settings.js";
-import { INITIAL_STATE, applyResult, nextMode, supportsModes, toViewModel, type Mode, type State } from "./state.js";
+import { INITIAL_STATE, applyResult, nextEntry, supportsModes, toViewModel, type Entry, type State } from "./state.js";
 
 /** How often the Mac's input idle time is checked (local only, no network). */
 export const IDLE_CHECK_INTERVAL_MS = 15_000;
 
 export interface ControllerDeps {
   getSettings: () => PluginSettings;
-  fetch: (settings: PluginSettings) => Promise<FetchResult>;
+  /** `withProjects`: also ask for today's time per project. */
+  fetch: (settings: PluginSettings, withProjects: boolean) => Promise<FetchResult>;
   readIdleSeconds: () => Promise<number | null>;
   /** Receives the SVG for the key. Only called when the image changed. */
   render: (svg: string) => void | Promise<void>;
   /** The Mac's current local date as yyyy-MM-dd. */
   localDate: () => string;
   log: (message: string) => void;
-  /** Mode the key was last left in; default work. */
-  initialMode?: Mode;
-  /** Called when a press changed the mode, to remember it. */
-  saveMode?: (mode: Mode) => void | Promise<void>;
+  /** Entry (mode or project) the key was last left in; default work. */
+  initialMode?: Entry;
+  /** Called when a press changed the entry, to remember it. */
+  saveMode?: (mode: Entry) => void | Promise<void>;
+  /** Whether the cycle includes the projects (per-key setting, default off). */
+  includeProjects?: () => boolean;
 }
 
 /**
@@ -29,7 +32,7 @@ export interface ControllerDeps {
  */
 export class TodayController {
   private state: State = INITIAL_STATE;
-  private mode: Mode;
+  private mode: Entry;
   private fetchTimer: ReturnType<typeof setInterval> | undefined;
   private idleTimer: ReturnType<typeof setInterval> | undefined;
   private appliedFetchSettings = "";
@@ -59,7 +62,7 @@ export class TodayController {
   async press(): Promise<void> {
     const ready = isConfigured(this.deps.getSettings()) && this.state.status !== "unauthorized" && supportsModes(this.state);
     if (ready) {
-      this.mode = nextMode(this.mode);
+      this.mode = nextEntry(this.mode, this.state, this.deps.includeProjects?.() ?? false);
       await this.draw();
       await this.deps.saveMode?.(this.mode);
     }
@@ -133,7 +136,7 @@ export class TodayController {
     if (this.inFlight) return;
     this.inFlight = true;
     try {
-      const result = await this.deps.fetch(settings);
+      const result = await this.deps.fetch(settings, this.deps.includeProjects?.() ?? false);
       this.deps.log(`fetch: ${result.kind}`);
       this.state = applyResult(this.state, result);
     } finally {

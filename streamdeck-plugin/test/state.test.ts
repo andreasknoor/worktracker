@@ -99,3 +99,33 @@ describe("state", () => {
     });
   });
 });
+
+describe("project entries", async () => {
+  const { nextEntry, parseEntry, entryCycle } = await import("../src/state.js");
+  const P1 = "11111111-1111-4111-8111-111111111111";
+  const data = {
+    date: "2026-03-09", workSeconds: 7200, isActive: true, currentSessionSeconds: 0,
+    leisure: { seconds: 0, isActive: false }, total: { seconds: 7200, isActive: true },
+    projects: [{ id: P1, name: "Acme", color: "#2bb3a3", isDefault: true, seconds: 3600 }], noProjectSeconds: 1800,
+  };
+  const s = applyResult(INITIAL_STATE, { kind: "ok", data });
+  const settings = { ...DEFAULT_SETTINGS, serverUrl: "https://a.app", token: "t" };
+
+  it("cycles through the projects only when enabled", () => {
+    expect(entryCycle(s, false)).toEqual(["work", "leisure", "total"]);
+    expect(entryCycle(s, true)).toEqual(["work", P1, "none", "leisure", "total"]);
+    expect(nextEntry("work", s, true)).toBe(P1);
+    expect(nextEntry(P1, s, false)).toBe("work");
+  });
+
+  it("parses stored entries", () => {
+    expect([parseEntry(P1.toUpperCase()), parseEntry("none"), parseEntry("total"), parseEntry("x")]).toEqual([P1, "none", "total", "work"]);
+  });
+
+  it("shows a project's time in its color, and work for a project that's gone", () => {
+    const vm = toViewModel(s, settings, "2026-03-09", P1);
+    expect(vm).toMatchObject({ kind: "ring", view: { mode: "project", sec: 3600, color: "#2bb3a3", label: "Acme" } });
+    expect(toViewModel(s, settings, "2026-03-09", "none")).toMatchObject({ view: { sec: 1800, label: "Kein Projekt" } });
+    expect(toViewModel(s, settings, "2026-03-09", "22222222-2222-4222-8222-222222222222")).toMatchObject({ view: { mode: "work", sec: 7200 } });
+  });
+});

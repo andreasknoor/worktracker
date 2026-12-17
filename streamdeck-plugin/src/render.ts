@@ -10,7 +10,10 @@ export type FontSizes = Pick<PluginSettings, "timeFontSize" | "aiFontSize" | "pe
 
 export interface RingView {
   /** What is counted; default work. Only work has percentage and overtime. */
-  mode?: Mode;
+  mode?: Mode | "project";
+  /** Project mode: the ring's color and the name below the time. */
+  color?: string;
+  label?: string;
   /** Total mode: share of work in work + leisure, splits the ring's color. */
   workShare?: number;
   /** Today's time in this mode in seconds. */
@@ -27,6 +30,10 @@ const FONT = "-apple-system, 'SF Pro Display', 'Helvetica Neue', Arial, sans-ser
 type Palette = { fg: string; muted: string; work: string; leisure: string; track: string; good: string; over: string; sep: string; ai: string };
 const LIVE: Palette = { fg: "#ffffff", muted: "#8d939c", work: "#3987e5", leisure: "#d95926", track: "#1b2532", good: "#34c26a", over: "#e5534b", sep: "#000000", ai: "#ffffff" };
 const GREY: Palette = { fg: "#8a8a8a", muted: "#5c5c5c", work: "#4a4a4a", leisure: "#707070", track: "#1a1a1a", good: "#6a6a6a", over: "#7a7a7a", sep: "#000000", ai: "#9a9a9a" };
+
+/** A color for SVG attributes: `#rrggbb` only, anything else becomes `fallback`. */
+export const safeColor = (value: string | undefined, fallback: string) =>
+  value && /^#[0-9a-f]{6}$/i.test(value) ? value : fallback;
 
 export function formatHm(sec: number): string {
   const m = Math.floor(sec / 60);
@@ -89,7 +96,9 @@ export function renderRing(view: RingView, C: Palette = LIVE, fonts: FontSizes =
   const over = mode === "work" ? view.sec - view.target : 0;
   const time = formatHm(view.sec);
   const worked =
-    mode === "work"
+    mode === "project"
+      ? arc(pct, C === LIVE ? safeColor(view.color, C.work) : C.work, r, sw)
+      : mode === "work"
       ? arc(pct, C.work, r, sw)
       : arc(pct, C.leisure, r, sw) + (mode === "total" ? arc(pct * (view.workShare ?? 1), C.work, r, sw) : "");
 
@@ -100,11 +109,18 @@ export function renderRing(view: RingView, C: Palette = LIVE, fonts: FontSizes =
   const timeHalf = (timeSize * CAP) / 2;
   const aiStr = "AI " + formatHm(aiSec);
   const aiSize = fitSize(aiStr, fonts.aiFontSize, textRadius, timeHalf + gap);
+  let label = view.label ?? "";
+  // A long project name is cut rather than shrunk to an unreadable size.
+  while (mode === "project" && label.length > 3 && fitSize(label, fonts.percentFontSize, textRadius, ((fitSize(time, fonts.timeFontSize, textRadius, null) * CAP) / 2) + 7) < 11) {
+    label = label.slice(0, -2).trimEnd() + "…";
+  }
   const subStr =
-    mode === "leisure" ? "Leisure" : mode === "total" ? "Total" : over > 0 ? "+" + formatHm(over) : Math.round(pct * 100) + " %";
+    mode === "project" ? label
+    : mode === "leisure" ? "Leisure" : mode === "total" ? "Total" : over > 0 ? "+" + formatHm(over) : Math.round(pct * 100) + " %";
   const subSize = fitSize(subStr, fonts.percentFontSize, textRadius, timeHalf + gap);
   const y = (v: number) => Math.round(v * 10) / 10;
-  const sub = text(72, y(cy + timeHalf + gap + subSize * CAP), subSize, over > 0 ? C.over : C.muted, subStr, 600);
+  const subColor = over > 0 ? C.over : mode === "project" && C === LIVE ? safeColor(view.color, C.muted) : C.muted;
+  const sub = text(72, y(cy + timeHalf + gap + subSize * CAP), subSize, subColor, subStr, mode === "project" ? 700 : 600);
 
   return (
     `<svg viewBox="0 0 144 144" xmlns="http://www.w3.org/2000/svg"><rect width="144" height="144" fill="#000"/>` +

@@ -13,6 +13,26 @@ overlapping work and leisure devices once, so it can be less than their sum, and
 the split of its ring is then approximate. A server before v1.47 only offers work. macOS only; a standalone npm project, not part of the
 root workspace. Design and decisions: `docs/PLAN_STREAM_DECK_PLUGIN.md`.
 
+**Projects** (v1.53; plan: `docs/PLAN_PROJECT_TRACKING.md`). The Today key's
+inspector has "Cycle through projects too" (off by default, so existing keys
+don't change): the cycle becomes work → each project (dashboard order) → No
+project → leisure → total. A project shows its time today as a ring in its
+color against the same daily target, with its name below the time.
+
+A second action, **Switch project**, shows the Mac tracker's active project
+(colored tile, "▶ AKTIV", "Standard" for the default, time today) and switches
+it: a short press steps to the next entry (default project → other projects →
+No project → Leisure if enabled in its inspector), applied once 2 s pass
+without another press ("WECHSEL ZU …" with a countdown), so stepping past a
+project never stamps it. Holding the key goes back to the default at once.
+Switching is local: the plugin reads the tracker's
+`~/Library/Application Support/WorkTracker/project-state.json` and opens
+`worktracker://project?choice=…`; the tracker must confirm in that file
+within 5 s, otherwise the key says "Nicht übernommen". Without a running
+tracker (v1.52+) the key says "Tracker läuft nicht" and a press does nothing.
+The time comes from the server and shows "–:–– offline" when it's
+unreachable; switching still works. All keys share one request.
+
 ## Setup
 
 1. Server side: set `WIDGET_API_TOKEN` in Vercel (production) and redeploy.

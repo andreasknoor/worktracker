@@ -1,0 +1,23 @@
+<!DOCTYPE html>
+<html>
+<head lang="en">
+	<meta charset="utf-8" />
+	<title>WorkTracker</title>
+	<script src="https://sdpi-components.dev/releases/v4/sdpi-components.js"></script>
+</head>
+<body>
+	<sdpi-item label="Leisure">
+		<sdpi-checkbox setting="includeLeisure" label="Include Leisure in the cycle"></sdpi-checkbox>
+	</sdpi-item>
+	<p style="font-size: 11px; color: #999; margin: 4px 12px 12px">Switches the Mac tracker on this Mac. Press: next project (applied after 2 s). Hold: back to the default project. Server URL and token are shared with the Today key and only show the time.</p>
+	<sdpi-item label="Server URL">
+		<sdpi-textfield global setting="serverUrl" placeholder="https://your-app.vercel.app"></sdpi-textfield>
+	</sdpi-item>
+	<sdpi-item label="Widget token">
+		<sdpi-password global setting="token"></sdpi-password>
+	</sdpi-item>
+	<sdpi-item label="Refresh (s)">
+		<sdpi-range global setting="intervalSeconds" min="15" max="900" step="15" default="60" showlabels></sdpi-range>
+	</sdpi-item>
+</body>
+</html>

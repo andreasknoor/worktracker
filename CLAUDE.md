@@ -234,7 +234,10 @@ tray shell) has never been run outside Windows — see
   it), and the 8h target line is hidden while it's set. Mac tracker (v1.52,
   `ProjectTracking.swift`): projects in the tracking submenu, the list cached
   in its own `projects.json`, and for the Stream Deck a `project-state.json`
-  state file plus a `worktracker://project?choice=…` URL scheme.
+  state file plus a `worktracker://project?choice=…` URL scheme. Stream Deck
+  (v1.53): the Today key's opt-in project entries and a "Switch project"
+  action (`com.worktracker.today.project`) that switches locally through
+  that file and URL, never via the server.
 - **Meetings count as activity (v1.41, Mac tracker only).** `MeetingDetection.swift`:
   microphone use by Teams/browsers (CoreAudio process list, no audio read) and
   in-person meetings announced in the menu (backfilled after sleep) enqueue
