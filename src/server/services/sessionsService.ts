@@ -1,6 +1,10 @@
 import {
   aiIntervalsByTool,
   anyAiIntervals,
+  attributeProjects,
+  matchesProjectFilter,
+  projectChoiceChangesFromEvents,
+  workTimeByProject,
   bufferedRangeStart,
   calculateSessions,
   classifySlices,
@@ -17,6 +21,9 @@ import {
   type AiOverlay,
   type AttributedSession,
   type ClassifiedSlice,
+  type DefaultProjectChange,
+  type ProjectChoiceChange,
+  type ProjectSlice,
   type StampedEvent,
   type TimeZone,
   type TrackingMode,
@@ -46,11 +53,25 @@ const ORPHANED_POLL_INTERVAL_SECONDS = 30;
 const ORPHANED_TRACKING_MODE: TrackingMode = "auto";
 
 /**
- * How a caller wants the AI-tool dimension applied (see
- * docs/PLAN_AI_TOOL_TRACKING.md). Both are opt-in, and neither costs
- * anything when unset: the AI stamp is then not even loaded.
+ * The project filter (docs/PLAN_PROJECT_TRACKING.md): keeps only work time
+ * attributed to `filter` (a project id, or `NO_PROJECT` for work time without
+ * a project). `defaultHistory` is the whole default-project history, loaded
+ * by the caller only when a filter is requested.
+ */
+export interface ProjectFilter {
+  filter: string;
+  defaultHistory: readonly DefaultProjectChange[];
+}
+
+/**
+ * Optional filters and overlays on top of the work-type filter: the AI-tool
+ * dimension (see docs/PLAN_AI_TOOL_TRACKING.md) and the project filter. All
+ * are opt-in, and none costs anything when unset: the stamps they need are
+ * then not even loaded.
  */
 export interface AiOptions {
+  /** Restrict the time to work time of one project (or of none). */
+  project?: ProjectFilter;
   /** Restrict the time to what was spent in an AI tool (the "AI time only" filter). */
   only?: boolean;
   /**
@@ -84,6 +105,8 @@ interface PerDeviceSessions {
    * the caller wants the AI dimension (`wantsAi`); empty otherwise.
    */
   aiByTool: AiIntervalsByTool;
+  /** Where the project choice stamped on the events changes. Only loaded with `withProjects`; empty otherwise. */
+  projectChanges: ProjectChoiceChange[];
   sessions: WorkSession[];
 }
 
@@ -113,6 +136,7 @@ async function getPerDeviceSessions(
   deviceId?: string,
   withModeHistory = false,
   withAi = false,
+  withProjects = false,
 ): Promise<PerDeviceSessions[]> {
   const allDevices: DeviceWithModeHistory[] = withModeHistory
     ? await devicesRepo.listWithTrackingModeHistory(startMs, endExclusiveMs)
@@ -126,13 +150,21 @@ async function getPerDeviceSessions(
     stamped: () => Promise<StampedEvent[]>,
     pollIntervalMs: number,
     idleThresholdMs: number,
-  ): Promise<{ timestamps: number[]; workTypeChanges: WorkTypeChange[]; aiByTool: AiIntervalsByTool }> => {
-    if (!withModeHistory && !withAi) return { timestamps: await plain(), workTypeChanges: [], aiByTool: new Map() };
+  ): Promise<{
+    timestamps: number[];
+    workTypeChanges: WorkTypeChange[];
+    aiByTool: AiIntervalsByTool;
+    projectChanges: ProjectChoiceChange[];
+  }> => {
+    if (!withModeHistory && !withAi) {
+      return { timestamps: await plain(), workTypeChanges: [], aiByTool: new Map(), projectChanges: [] };
+    }
     const events = await stamped();
     return {
       timestamps: events.map((e) => e.timestamp),
       workTypeChanges: withModeHistory ? workTypeChangesFromEvents(events) : [],
       aiByTool: withAi ? aiIntervalsByTool(events, pollIntervalMs, idleThresholdMs) : new Map(),
+      projectChanges: withProjects ? projectChoiceChangesFromEvents(events) : [],
     };
   };
 
@@ -142,7 +174,7 @@ async function getPerDeviceSessions(
       const resumeConfirmationWindowMs = effectiveResumeConfirmationWindow(device.pollIntervalSeconds * 1000);
       const bufferedStartMs = bufferedRangeStart(startMs, idleThresholdMs);
 
-      const { timestamps, workTypeChanges, aiByTool } = await loadEvents(
+      const { timestamps, workTypeChanges, aiByTool, projectChanges } = await loadEvents(
         () => eventsRepo.getEventsInRangeForDevice(device.id, bufferedStartMs, endExclusiveMs),
         () => eventsRepo.getStampedEventsInRangeForDevice(device.id, bufferedStartMs, endExclusiveMs),
         device.pollIntervalSeconds * 1000,
@@ -155,6 +187,7 @@ async function getPerDeviceSessions(
         modeHistory: device.modeHistory,
         workTypeChanges,
         aiByTool,
+        projectChanges,
         sessions: calculateSessions(timestamps, idleThresholdMs, resumeConfirmationWindowMs),
       };
     }),
@@ -164,7 +197,7 @@ async function getPerDeviceSessions(
     const idleThresholdMs = ORPHANED_IDLE_THRESHOLD_MINUTES * 60_000;
     const resumeConfirmationWindowMs = effectiveResumeConfirmationWindow(ORPHANED_POLL_INTERVAL_SECONDS * 1000);
     const bufferedStartMs = bufferedRangeStart(startMs, idleThresholdMs);
-    const { timestamps, workTypeChanges, aiByTool } = await loadEvents(
+    const { timestamps, workTypeChanges, aiByTool, projectChanges } = await loadEvents(
       () => eventsRepo.getOrphanedEventsInRange(bufferedStartMs, endExclusiveMs),
       () => eventsRepo.getStampedOrphanedEventsInRange(bufferedStartMs, endExclusiveMs),
       ORPHANED_POLL_INTERVAL_SECONDS * 1000,
@@ -177,6 +210,7 @@ async function getPerDeviceSessions(
         modeHistory: [],
         workTypeChanges,
         aiByTool,
+        projectChanges,
         sessions: calculateSessions(timestamps, idleThresholdMs, resumeConfirmationWindowMs),
       });
     }
@@ -200,6 +234,55 @@ function classifyDevice(
   timeZone: TimeZone,
 ): ClassifiedSlice[] {
   return classifySlices(splitByDay(sessions, timeZone), modeHistory, trackingMode, workTypeChanges);
+}
+
+/** A device's classified slices tagged with their project (see `attributeProjects`). */
+function attributeDevice(
+  device: PerDeviceSessions,
+  timeZone: TimeZone,
+  defaultHistory: readonly DefaultProjectChange[],
+): ProjectSlice[] {
+  return attributeProjects(classifyDevice(device, timeZone), device.projectChanges, defaultHistory);
+}
+
+/** The project filter: each device keeps only the work time attributed to the filtered project. */
+function applyProject(perDevice: PerDeviceSessions[], timeZone: TimeZone, project: ProjectFilter | undefined): PerDeviceSessions[] {
+  if (!project) return perDevice;
+  return perDevice.map((device) => ({
+    ...device,
+    sessions: attributeDevice(device, timeZone, project.defaultHistory)
+      .filter((slice) => matchesProjectFilter(slice, project.filter))
+      .map(({ start, end }): WorkSession => ({ start, end })),
+  }));
+}
+
+/**
+ * `getPerDeviceSessions` plus the per-device filters of `filters` (project,
+ * then AI). `classify` asks for the data work/leisure classification needs;
+ * a project filter implies it.
+ */
+async function loadFiltered(
+  devicesRepo: DevicesRepository,
+  eventsRepo: ActivityEventsRepository,
+  startMs: number,
+  endExclusiveMs: number,
+  timeZone: TimeZone,
+  deviceId: string | undefined,
+  classify: boolean,
+  filters: AiOptions,
+): Promise<PerDeviceSessions[]> {
+  const withProjects = filters.project !== undefined;
+  const perDevice = await getPerDeviceSessions(
+    devicesRepo,
+    eventsRepo,
+    startMs,
+    endExclusiveMs,
+    deviceId,
+    classify || withProjects,
+    wantsAi(filters),
+    withProjects,
+  );
+  return applyAi(applyProject(perDevice, timeZone, filters.project), filters);
 }
 
 function filterByWorkType(perDevice: readonly PerDeviceSessions[], timeZone: TimeZone, workType: WorkType): PerDeviceSessions[] {
@@ -246,6 +329,8 @@ export async function getMergedSessionsInRange(
   deviceId?: string,
   ai: AiOptions = NO_AI,
 ): Promise<WorkSession[]> {
+  // Project time is always work time: callers use getClassifiedSessionsInRange(…, "work") for it.
+  if (ai.project) throw new Error("getMergedSessionsInRange doesn't take a project filter");
   const perDevice = applyAi(
     await getPerDeviceSessions(devicesRepo, eventsRepo, startMs, endExclusiveMs, deviceId, false, wantsAi(ai)),
     ai,
@@ -271,8 +356,14 @@ export async function getAttributedSessionsInRange(
   deviceId?: string,
   ai: AiOptions = NO_AI,
 ): Promise<AttributedSession[]> {
-  let perDevice = applyAi(
-    await getPerDeviceSessions(devicesRepo, eventsRepo, startMs, endExclusiveMs, deviceId, workType !== "all", wantsAi(ai)),
+  let perDevice = await loadFiltered(
+    devicesRepo,
+    eventsRepo,
+    startMs,
+    endExclusiveMs,
+    timeZone,
+    deviceId,
+    workType !== "all",
     ai,
   );
   if (workType !== "all") {
@@ -302,7 +393,7 @@ export async function getClassifiedSessionsInRange(
   ai: AiOptions = NO_AI,
 ): Promise<WorkSession[]> {
   const perDevice = filterByWorkType(
-    applyAi(await getPerDeviceSessions(devicesRepo, eventsRepo, startMs, endExclusiveMs, deviceId, true, wantsAi(ai)), ai),
+    await loadFiltered(devicesRepo, eventsRepo, startMs, endExclusiveMs, timeZone, deviceId, true, ai),
     timeZone,
     workType,
   );
@@ -330,8 +421,19 @@ export async function getSessionBucketsInRange(
   endExclusiveMs: number,
   timeZone: TimeZone,
   withAi: boolean,
-): Promise<Record<WorkType | "total", TimeBucket>> {
-  const perDevice = await getPerDeviceSessions(devicesRepo, eventsRepo, startMs, endExclusiveMs, undefined, true, withAi);
+  projectDefaultHistory?: readonly DefaultProjectChange[],
+): Promise<SessionBuckets> {
+  const withProjects = projectDefaultHistory !== undefined;
+  const perDevice = await getPerDeviceSessions(
+    devicesRepo,
+    eventsRepo,
+    startMs,
+    endExclusiveMs,
+    undefined,
+    true,
+    withAi,
+    withProjects,
+  );
   const bucket = (devices: readonly PerDeviceSessions[]): TimeBucket => ({
     sessions: mergeSessions(devices.map((d) => d.sessions)),
     aiSessions: withAi ? combineAiOverlays(devices.map((d) => clipAiToSessions(d.sessions, d.aiByTool))).total : null,
@@ -340,7 +442,19 @@ export async function getSessionBucketsInRange(
     work: bucket(filterByWorkType(perDevice, timeZone, "work")),
     leisure: bucket(filterByWorkType(perDevice, timeZone, "leisure")),
     total: bucket(perDevice),
+    ...(withProjects
+      ? { byProject: workTimeByProject(perDevice.map((d) => attributeDevice(d, timeZone, projectDefaultHistory))) }
+      : {}),
   };
+}
+
+export interface SessionBuckets extends Record<WorkType | "total", TimeBucket> {
+  /**
+   * Work time per project (`null`: no project), each merged across devices;
+   * only with a default history passed in. Projects without time today are
+   * missing.
+   */
+  byProject?: Map<string | null, WorkSession[]>;
 }
 
 /**
@@ -364,10 +478,7 @@ export async function getWorkTypeSegmentsInRange(
   deviceId?: string,
   ai: AiOptions = NO_AI,
 ): Promise<WorkTypeSegment[]> {
-  const perDevice = applyAi(
-    await getPerDeviceSessions(devicesRepo, eventsRepo, startMs, endExclusiveMs, deviceId, true, wantsAi(ai)),
-    ai,
-  );
+  const perDevice = await loadFiltered(devicesRepo, eventsRepo, startMs, endExclusiveMs, timeZone, deviceId, true, ai);
   const pieces = perDevice.flatMap((device) =>
     classifyDevice(device, timeZone)
       .filter((slice) => workType === "all" || slice.workType === workType)

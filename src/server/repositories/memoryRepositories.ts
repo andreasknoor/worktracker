@@ -1,5 +1,5 @@
 import { randomUUID } from "node:crypto";
-import type { StampedEvent, TrackingMode, TrackingModeChange, WorkType } from "@worktracker/core";
+import { NO_PROJECT, type DefaultProjectChange, type ProjectChoice, type StampedEvent, type TrackingMode, type TrackingModeChange, type WorkType } from "@worktracker/core";
 import { DEFAULT_AI_TRACKING_CONFIG, type AiTrackingConfig } from "../aiTrackingConfig.js";
 import type {
   ActivityEventsRepository,
@@ -9,6 +9,10 @@ import type {
   DevicesRepository,
   GlobalSettings,
   NewDevice,
+  NewProject,
+  Project,
+  ProjectUpdate,
+  ProjectsRepository,
   SettingsRepository,
 } from "./types.js";
 import { DEFAULT_GLOBAL_SETTINGS } from "./types.js";
@@ -145,6 +149,7 @@ export class InMemoryActivityEventsRepository implements ActivityEventsRepositor
     timestampMs: number;
     workType: WorkType | null;
     aiTool: string | null;
+    projectChoice: ProjectChoice;
   }[] = [];
 
   /**
@@ -157,8 +162,9 @@ export class InMemoryActivityEventsRepository implements ActivityEventsRepositor
     timestampsMs: readonly number[],
     workType: WorkType | null = null,
     aiTool: string | null = null,
+    projectChoice: ProjectChoice = null,
   ): void {
-    for (const timestampMs of timestampsMs) this.events.push({ deviceId, timestampMs, workType, aiTool });
+    for (const timestampMs of timestampsMs) this.events.push({ deviceId, timestampMs, workType, aiTool, projectChoice });
   }
 
   async insertEvents(
@@ -166,18 +172,25 @@ export class InMemoryActivityEventsRepository implements ActivityEventsRepositor
     timestampsMs: readonly number[],
     workType: WorkType | null = null,
     aiTools: readonly (string | null)[] = [],
+    projectChoice: ProjectChoice = null,
   ): Promise<void> {
     for (const [i, timestampMs] of timestampsMs.entries()) {
       // Mirrors the Postgres unique index on (device_id, timestamp_utc).
       if (this.events.some((e) => e.deviceId === deviceId && e.timestampMs === timestampMs)) continue;
-      this.events.push({ deviceId, timestampMs, workType, aiTool: aiTools[i] ?? null });
+      this.events.push({ deviceId, timestampMs, workType, aiTool: aiTools[i] ?? null, projectChoice });
+    }
+  }
+
+  async detachProject(projectId: string): Promise<void> {
+    for (const event of this.events) {
+      if (event.projectChoice === projectId) event.projectChoice = NO_PROJECT;
     }
   }
 
   private stampedInRange(deviceId: string | null, startMs: number, endExclusiveMs: number): StampedEvent[] {
     return this.events
       .filter((e) => e.deviceId === deviceId && e.timestampMs >= startMs && e.timestampMs < endExclusiveMs)
-      .map((e) => ({ timestamp: e.timestampMs, workType: e.workType, aiTool: e.aiTool }))
+      .map((e) => ({ timestamp: e.timestampMs, workType: e.workType, aiTool: e.aiTool, projectChoice: e.projectChoice }))
       .sort((a, b) => a.timestamp - b.timestamp);
   }
 
@@ -214,6 +227,73 @@ export class InMemoryActivityEventsRepository implements ActivityEventsRepositor
 
   async getStampedOrphanedEventsInRange(startMs: number, endExclusiveMs: number): Promise<StampedEvent[]> {
     return this.stampedInRange(null, startMs, endExclusiveMs);
+  }
+}
+
+export class InMemoryProjectsRepository implements ProjectsRepository {
+  private readonly projects = new Map<string, Project>();
+  /** Mirrors `default_project_history`; array order stands in for the bigserial id. */
+  private readonly defaultHistory: DefaultProjectChange[] = [];
+
+  constructor(private readonly now: () => number = Date.now) {}
+
+  async list(includeArchived: boolean): Promise<Project[]> {
+    return [...this.projects.values()]
+      .filter((p) => includeArchived || p.archivedAt === null)
+      .sort((a, b) => a.sortOrder - b.sortOrder || a.createdAt - b.createdAt)
+      .map((p) => ({ ...p }));
+  }
+
+  async getById(id: string): Promise<Project | null> {
+    const project = this.projects.get(id);
+    return project ? { ...project } : null;
+  }
+
+  async create(project: NewProject): Promise<Project> {
+    const sortOrder = Math.max(-1, ...[...this.projects.values()].map((p) => p.sortOrder)) + 1;
+    const created: Project = {
+      id: randomUUID(),
+      name: project.name,
+      color: project.color,
+      sortOrder,
+      createdAt: this.now(),
+      archivedAt: null,
+    };
+    this.projects.set(created.id, created);
+    return { ...created };
+  }
+
+  async update(id: string, update: ProjectUpdate): Promise<Project | null> {
+    const project = this.projects.get(id);
+    if (!project) return null;
+    const updated: Project = {
+      ...project,
+      ...(update.name !== undefined ? { name: update.name } : {}),
+      ...(update.color !== undefined ? { color: update.color } : {}),
+      ...(update.sortOrder !== undefined ? { sortOrder: update.sortOrder } : {}),
+      ...(update.archivedAt !== undefined ? { archivedAt: update.archivedAt } : {}),
+    };
+    this.projects.set(id, updated);
+    return { ...updated };
+  }
+
+  async delete(id: string): Promise<boolean> {
+    // Mirrors ON DELETE SET NULL on default_project_history.
+    for (const change of this.defaultHistory) if (change.projectId === id) change.projectId = null;
+    return this.projects.delete(id);
+  }
+
+  async getDefaultHistory(): Promise<DefaultProjectChange[]> {
+    return this.defaultHistory.map((c) => ({ ...c })).sort((a, b) => a.effectiveFrom - b.effectiveFrom);
+  }
+
+  async getDefaultProjectId(): Promise<string | null> {
+    return (await this.getDefaultHistory()).at(-1)?.projectId ?? null;
+  }
+
+  async setDefaultProject(projectId: string | null, atMs: number): Promise<void> {
+    if ((await this.getDefaultProjectId()) === projectId) return;
+    this.defaultHistory.push({ effectiveFrom: atMs, projectId });
   }
 }
 

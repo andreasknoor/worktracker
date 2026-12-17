@@ -1,4 +1,4 @@
-import type { StampedEvent, TrackingMode, TrackingModeChange, WorkType } from "@worktracker/core";
+import type { DefaultProjectChange, ProjectChoice, StampedEvent, TrackingMode, TrackingModeChange, WorkType } from "@worktracker/core";
 import type { AiTrackingConfig } from "../aiTrackingConfig.js";
 
 export type Platform = "windows" | "mac";
@@ -93,19 +93,24 @@ export interface ActivityEventsRepository {
    * `aiTools` runs parallel to `timestampsMs` (same length): the AI tool the
    * tracker stamped on each event, or `null` for none. Omitted means none
    * for all (trackers that don't report it).
+   *
+   * `projectChoice` is the project the tracker had selected for the whole
+   * batch (see `ProjectChoice`); omitted means "follow the default". The
+   * caller makes sure a project id exists.
    */
   insertEvents(
     deviceId: string,
     timestampsMs: readonly number[],
     workType?: WorkType | null,
     aiTools?: readonly (string | null)[],
+    projectChoice?: ProjectChoice,
   ): Promise<void>;
   /** Events with `timestampMs` in `[startMs, endExclusiveMs)`, for one device. */
   getEventsInRangeForDevice(deviceId: string, startMs: number, endExclusiveMs: number): Promise<number[]>;
   /**
    * Same range as `getEventsInRangeForDevice`, sorted ascending, together with
-   * each event's stamped work type and AI tool — only loaded when
-   * classifying or computing the AI overlay.
+   * each event's stamped work type, AI tool and project choice — only
+   * loaded when classifying or computing the AI overlay.
    */
   getStampedEventsInRangeForDevice(deviceId: string, startMs: number, endExclusiveMs: number): Promise<StampedEvent[]>;
   /**
@@ -125,6 +130,57 @@ export interface ActivityEventsRepository {
   getOrphanedEventsInRange(startMs: number, endExclusiveMs: number): Promise<number[]>;
   /** Same as `getOrphanedEventsInRange`, together with each event's stamped work type and AI tool. */
   getStampedOrphanedEventsInRange(startMs: number, endExclusiveMs: number): Promise<StampedEvent[]>;
+  /**
+   * Turns every event stamped with `projectId` into "no project". Call
+   * before `ProjectsRepository.delete`. (Postgres does this through the
+   * foreign key's `ON DELETE SET NULL`.)
+   */
+  detachProject(projectId: string): Promise<void>;
+}
+
+export interface Project {
+  id: string;
+  name: string;
+  /** "#rrggbb", lower case. */
+  color: string;
+  sortOrder: number;
+  createdAt: number; // epoch ms
+  archivedAt: number | null;
+}
+
+export interface NewProject {
+  name: string;
+  color: string;
+}
+
+export interface ProjectUpdate {
+  name?: string;
+  color?: string;
+  sortOrder?: number;
+  /** A time archives the project, `null` unarchives it. */
+  archivedAt?: number | null;
+}
+
+/**
+ * The project list and the default-project history
+ * (docs/PLAN_PROJECT_TRACKING.md). Name uniqueness among active projects is
+ * checked by the caller (and backed by a unique index in Postgres).
+ */
+export interface ProjectsRepository {
+  /** Sorted by `sortOrder`, then creation. */
+  list(includeArchived: boolean): Promise<Project[]>;
+  getById(id: string): Promise<Project | null>;
+  /** Appends the project at the end of the order. */
+  create(project: NewProject): Promise<Project>;
+  update(id: string, update: ProjectUpdate): Promise<Project | null>;
+  /** Hard delete; callers detach the project's events first and only delete archived projects. */
+  delete(id: string): Promise<boolean>;
+  /** The whole history, sorted ascending by `effectiveFrom` (ties in insertion order). It stays small. */
+  getDefaultHistory(): Promise<DefaultProjectChange[]>;
+  /** The default project now (the latest history row), or null. */
+  getDefaultProjectId(): Promise<string | null>;
+  /** Appends a history row effective from `atMs`, but only if the default actually changes. */
+  setDefaultProject(projectId: string | null, atMs: number): Promise<void>;
 }
 
 export interface GlobalSettings {

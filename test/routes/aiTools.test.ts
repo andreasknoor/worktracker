@@ -4,6 +4,7 @@ import { createApp } from "../../src/server/app.js";
 import {
   InMemoryActivityEventsRepository,
   InMemoryDevicesRepository,
+  InMemoryProjectsRepository,
   InMemorySettingsRepository,
 } from "../../src/server/repositories/memoryRepositories.js";
 import { DEFAULT_AI_TRACKING_CONFIG } from "../../src/server/aiTrackingConfig.js";
@@ -34,7 +35,7 @@ async function setUp(): Promise<Ctx> {
   const now = () => clock.nowMs;
   const devices = new InMemoryDevicesRepository(now);
   const events = new InMemoryActivityEventsRepository();
-  const app = createApp({ devices, events, settings: new InMemorySettingsRepository(), now });
+  const app = createApp({ devices, events, settings: new InMemorySettingsRepository(), projects: new InMemoryProjectsRepository(), now });
   const login = await app.request("/api/auth/login", {
     method: "POST",
     headers: { "Content-Type": "application/json" },

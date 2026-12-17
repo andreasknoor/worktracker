@@ -216,6 +216,19 @@ tray shell) has never been run outside Windows — see
   card, neutral lane beside the bars/timeline tracks, never on them) and "AI time only" (`?aiOnly=true`), both added in
   `withStatsParams`; the target-balance and rhythm fetches deliberately ignore them. The
   list editor is the sparkles modal (`/api/settings/ai-tracking`).
+- **Projects are a sub-level of work time (v1.50+; plan:
+  `docs/PLAN_PROJECT_TRACKING.md`).** Events carry the tracker's project
+  choice (`activity_events.project_mode`/`project_id`: NULL = follow the
+  default, `'none'`, or a project), stamped at capture time like `work_type`.
+  `attributeProjects` (`packages/core/src/projectAttribution.ts`) resolves
+  each piece of *classified* time: leisure → no project; explicit choice
+  wins; else the default project in effect at the time
+  (`default_project_history`, never backdated, so all pre-v1.50 time is "no
+  project"). `?project=<id>|none` on the stats endpoints filters per device
+  before merging (only then is the stamp loaded); the widget adds per-project
+  time with `?projects=true`. The list is maintained in the dashboard
+  (`/api/projects`, archive before hard delete) and read by trackers from
+  `/api/tracker/projects`.
 - **Meetings count as activity (v1.41, Mac tracker only).** `MeetingDetection.swift`:
   microphone use by Teams/browsers (CoreAudio process list, no audio read) and
   in-person meetings announced in the menu (backfilled after sleep) enqueue

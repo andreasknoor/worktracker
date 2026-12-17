@@ -4,6 +4,7 @@ import { createApp } from "../../src/server/app.js";
 import {
   InMemoryActivityEventsRepository,
   InMemoryDevicesRepository,
+  InMemoryProjectsRepository,
   InMemorySettingsRepository,
 } from "../../src/server/repositories/memoryRepositories.js";
 import { hashApiKey } from "../../src/server/auth.js";
@@ -31,7 +32,7 @@ async function setUp(): Promise<TestContext> {
   const devices = new InMemoryDevicesRepository();
   const events = new InMemoryActivityEventsRepository();
   const settings = new InMemorySettingsRepository();
-  const app = createApp({ devices, events, settings });
+  const app = createApp({ devices, events, settings, projects: new InMemoryProjectsRepository() });
 
   const loginResponse = await app.request("/api/auth/login", {
     method: "POST",
@@ -472,7 +473,7 @@ describe("GET /api/version", () => {
     const devices = new InMemoryDevicesRepository();
     const events = new InMemoryActivityEventsRepository();
     const settings = new InMemorySettingsRepository();
-    const app = createApp({ devices, events, settings });
+    const app = createApp({ devices, events, settings, projects: new InMemoryProjectsRepository() });
 
     const response = await app.request("/api/version");
     expect(response.status).toBe(200);
@@ -487,7 +488,7 @@ describe("dashboard auth gate", () => {
     const devices = new InMemoryDevicesRepository();
     const events = new InMemoryActivityEventsRepository();
     const settings = new InMemorySettingsRepository();
-    const app = createApp({ devices, events, settings });
+    const app = createApp({ devices, events, settings, projects: new InMemoryProjectsRepository() });
 
     const response = await app.request("/api/stats/summary?days=7");
     expect(response.status).toBe(401);
@@ -497,7 +498,7 @@ describe("dashboard auth gate", () => {
     const devices = new InMemoryDevicesRepository();
     const events = new InMemoryActivityEventsRepository();
     const settings = new InMemorySettingsRepository();
-    const app = createApp({ devices, events, settings });
+    const app = createApp({ devices, events, settings, projects: new InMemoryProjectsRepository() });
 
     const response = await app.request("/api/auth/login", {
       method: "POST",
@@ -511,7 +512,7 @@ describe("dashboard auth gate", () => {
     const devices = new InMemoryDevicesRepository();
     const events = new InMemoryActivityEventsRepository();
     const settings = new InMemorySettingsRepository();
-    const app = createApp({ devices, events, settings });
+    const app = createApp({ devices, events, settings, projects: new InMemoryProjectsRepository() });
 
     expect(process.env.NODE_ENV).not.toBe("production");
 

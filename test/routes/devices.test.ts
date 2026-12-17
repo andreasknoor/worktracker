@@ -4,6 +4,7 @@ import { createApp } from "../../src/server/app.js";
 import {
   InMemoryActivityEventsRepository,
   InMemoryDevicesRepository,
+  InMemoryProjectsRepository,
   InMemorySettingsRepository,
 } from "../../src/server/repositories/memoryRepositories.js";
 
@@ -32,7 +33,7 @@ async function setUp(): Promise<TestContext> {
   const devices = new InMemoryDevicesRepository(now);
   const events = new InMemoryActivityEventsRepository();
   const settings = new InMemorySettingsRepository();
-  const app = createApp({ devices, events, settings, now });
+  const app = createApp({ devices, events, settings, projects: new InMemoryProjectsRepository(), now });
 
   const loginResponse = await app.request("/api/auth/login", {
     method: "POST",
@@ -523,7 +524,7 @@ describe("Login rate limiting", () => {
     const devices = new InMemoryDevicesRepository();
     const events = new InMemoryActivityEventsRepository();
     const settings = new InMemorySettingsRepository();
-    const app = createApp({ devices, events, settings });
+    const app = createApp({ devices, events, settings, projects: new InMemoryProjectsRepository() });
 
     let lastResponse: Response | undefined;
     for (let i = 0; i < 6; i += 1) {
@@ -541,7 +542,7 @@ describe("Login rate limiting", () => {
     const devices = new InMemoryDevicesRepository();
     const events = new InMemoryActivityEventsRepository();
     const settings = new InMemorySettingsRepository();
-    const app = createApp({ devices, events, settings });
+    const app = createApp({ devices, events, settings, projects: new InMemoryProjectsRepository() });
 
     for (let i = 0; i < 3; i += 1) {
       await app.request("/api/auth/login", {

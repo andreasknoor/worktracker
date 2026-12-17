@@ -4,6 +4,7 @@ import { createApp } from "../../src/server/app.js";
 import {
   InMemoryActivityEventsRepository,
   InMemoryDevicesRepository,
+  InMemoryProjectsRepository,
   InMemorySettingsRepository,
 } from "../../src/server/repositories/memoryRepositories.js";
 
@@ -30,6 +31,7 @@ async function setUp(): Promise<Ctx> {
     devices,
     events: new InMemoryActivityEventsRepository(),
     settings: new InMemorySettingsRepository(),
+    projects: new InMemoryProjectsRepository(),
     now,
   });
   const login = await app.request("/api/auth/login", {
@@ -173,7 +175,7 @@ describe("Tracker self-service: reading and switching the mode", () => {
 
     const first = await post();
     expect(first.status).toBe(201);
-    expect(await first.json()).toEqual({ trackingMode: "auto", acceptsWorkType: true, acceptsAiTools: true });
+    expect(await first.json()).toEqual({ trackingMode: "auto", acceptsWorkType: true, acceptsAiTools: true, acceptsProject: true, defaultProjectId: null });
 
     ctx.clock.nowMs = monday + HOUR;
     await ctx.app.request(`/api/devices/${laptop.id}`, {
@@ -181,7 +183,7 @@ describe("Tracker self-service: reading and switching the mode", () => {
       headers: { "Content-Type": "application/json", Cookie: ctx.cookie },
       body: JSON.stringify({ trackingMode: "alwaysWork" }),
     });
-    expect(await (await post()).json()).toEqual({ trackingMode: "alwaysWork", acceptsWorkType: true, acceptsAiTools: true });
+    expect(await (await post()).json()).toEqual({ trackingMode: "alwaysWork", acceptsWorkType: true, acceptsAiTools: true, acceptsProject: true, defaultProjectId: null });
   });
 });
 

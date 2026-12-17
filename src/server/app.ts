@@ -13,6 +13,7 @@ import {
   mergeSessionsWithDeviceIds,
   mondayOnOrBefore,
   monthEndExclusive,
+  NO_PROJECT,
   monthStart,
   summary,
   type DailyHours,
@@ -35,7 +36,22 @@ import {
 } from "./auth.js";
 import { addAppToConfig, normalizeAiToolName, parseAiTrackingConfig } from "./aiTrackingConfig.js";
 import { APP_VERSION, appTimeZone, isProduction } from "./config.js";
-import type { ActivityEventsRepository, Device, DevicesRepository, SettingsRepository } from "./repositories/types.js";
+import {
+  isProjectId,
+  normalizeProjectColor,
+  normalizeProjectName,
+  parseProjectChoice,
+  PROJECT_NAME_MAX_LENGTH,
+  projectResponse,
+} from "./projects.js";
+import type {
+  ActivityEventsRepository,
+  Device,
+  DevicesRepository,
+  ProjectsRepository,
+  ProjectUpdate,
+  SettingsRepository,
+} from "./repositories/types.js";
 import {
   type AiOptions,
   getAttributedSessionsInRange,
@@ -207,13 +223,31 @@ function parseBooleanParam(c: Context, name: string): boolean | Response {
   return c.json({ error: `${name} must be true or false` }, 400);
 }
 
-function parseAiRequest(c: Context): AiRequest | Response {
+/**
+ * Parses the AI switches and the `?project=` filter (docs/PLAN_PROJECT_TRACKING.md):
+ * a project id or `none` (work time without a project). An unknown id is
+ * `404`, like `?deviceId=`, so a stale id cached by the dashboard shows up
+ * as an error rather than as empty data. The default-project history is
+ * loaded only when the filter is set.
+ */
+async function parseAiRequest(c: Context, projects: ProjectsRepository): Promise<AiRequest | Response> {
   const only = parseBooleanParam(c, "aiOnly");
   if (only instanceof Response) return only;
   const overlay = parseBooleanParam(c, "aiOverlay");
   if (overlay instanceof Response) return overlay;
   const holder = overlay ? {} : null;
-  return { options: { only, ...(holder ? { overlayOut: holder } : {}) }, holder };
+
+  const rawProject = c.req.query("project");
+  let project: AiOptions["project"];
+  if (rawProject !== undefined && rawProject !== "") {
+    if (rawProject !== NO_PROJECT) {
+      if (!isProjectId(rawProject)) return c.json({ error: "project must be a project id or none" }, 400);
+      if (!(await projects.getById(rawProject))) return c.json({ error: "Unknown project" }, 404);
+    }
+    project = { filter: rawProject.toLowerCase(), defaultHistory: await projects.getDefaultHistory() };
+  }
+
+  return { options: { only, ...(holder ? { overlayOut: holder } : {}), ...(project ? { project } : {}) }, holder };
 }
 
 /** The overlay a request asked for, or an empty one if the service published none (shouldn't happen). */
@@ -237,6 +271,8 @@ async function getSessionsForRequest(
   deviceId?: string,
   ai?: AiOptions,
 ): Promise<WorkSession[]> {
+  // Project time is always work time, so a project filter without a work type filter is the work filter.
+  if (workType === "all" && ai?.project) workType = "work";
   if (workType === "all") {
     return getMergedSessionsInRange(deps.devices, deps.events, startMs, endExclusiveMs, deviceId, ai);
   }
@@ -261,6 +297,7 @@ export interface AppDependencies {
   devices: DevicesRepository;
   events: ActivityEventsRepository;
   settings: SettingsRepository;
+  projects: ProjectsRepository;
   /**
    * The server clock (epoch ms). Injectable so tests can control "now" —
    * tracking-mode changes take effect at the time they're received, so
@@ -371,6 +408,8 @@ export function createApp(deps: AppDependencies): Hono {
   app.use("/api/settings/*", requireDashboardSession);
   app.use("/api/devices", requireDashboardSession);
   app.use("/api/devices/*", requireDashboardSession);
+  app.use("/api/projects", requireDashboardSession);
+  app.use("/api/projects/*", requireDashboardSession);
 
   // Tracker-facing routes authenticate with the device's own API key
   // instead of the dashboard session. `/api/tracker/*` deliberately lives
@@ -425,6 +464,12 @@ export function createApp(deps: AppDependencies): Hono {
     // ?modes=true (v1.47) adds the same summary for leisure and all time.
     const modes = parseBooleanParam(c, "modes");
     if (modes instanceof Response) return modes;
+    // ?projects=true adds today's work time per active project, from the same load.
+    const withProjects = parseBooleanParam(c, "projects");
+    if (withProjects instanceof Response) return withProjects;
+    const [projectList, defaultHistory] = withProjects
+      ? await Promise.all([deps.projects.list(false), deps.projects.getDefaultHistory()])
+      : [[], undefined];
     const buckets = await getSessionBucketsInRange(
       deps.devices,
       deps.events,
@@ -432,6 +477,7 @@ export function createApp(deps: AppDependencies): Hono {
       nowMs + 1,
       timeZone,
       aiOverlay,
+      defaultHistory,
     );
 
     const devices = await deps.devices.list();
@@ -449,6 +495,11 @@ export function createApp(deps: AppDependencies): Hono {
       return { seconds: live.todayWorkedTimeMs / 1000, isActive: live.isActive, ...ai };
     };
     const work = summarize(buckets.work);
+    // Past work time per project; unlike the totals not stretched up to "now"
+    // (a running session's last minutes show up with the next event).
+    const todaySeconds = (sessions: readonly WorkSession[] | undefined) =>
+      (sessions ? (dailyHours(sessions, todayKey, addDays(todayKey, 1), timeZone)[0]?.workedTimeMs ?? 0) : 0) / 1000;
+    const defaultProjectId = defaultHistory?.at(-1)?.projectId ?? null;
 
     return c.json({
       date: todayKey,
@@ -457,6 +508,18 @@ export function createApp(deps: AppDependencies): Hono {
       currentSessionSeconds: work.live.currentSessionMs / 1000,
       ...work.ai,
       ...(modes ? { leisure: summary(buckets.leisure), total: summary(buckets.total) } : {}),
+      ...(withProjects
+        ? {
+            projects: projectList.map((p) => ({
+              id: p.id,
+              name: p.name,
+              color: p.color,
+              isDefault: p.id === defaultProjectId,
+              seconds: todaySeconds(buckets.byProject?.get(p.id)),
+            })),
+            noProjectSeconds: todaySeconds(buckets.byProject?.get(null)),
+          }
+        : {}),
     });
   });
 
@@ -469,7 +532,7 @@ export function createApp(deps: AppDependencies): Hono {
     if (dayType instanceof Response) return dayType;
     const workType = parseWorkType(c);
     if (workType instanceof Response) return workType;
-    const aiRequest = parseAiRequest(c);
+    const aiRequest = await parseAiRequest(c, deps.projects);
     if (aiRequest instanceof Response) return aiRequest;
 
     const start = c.req.query("start");
@@ -514,7 +577,7 @@ export function createApp(deps: AppDependencies): Hono {
     if (dayType instanceof Response) return dayType;
     const workType = parseWorkType(c);
     if (workType instanceof Response) return workType;
-    const aiRequest = parseAiRequest(c);
+    const aiRequest = await parseAiRequest(c, deps.projects);
     if (aiRequest instanceof Response) return aiRequest;
 
     const start = c.req.query("start");
@@ -561,7 +624,7 @@ export function createApp(deps: AppDependencies): Hono {
     if (dayType instanceof Response) return dayType;
     const workType = parseWorkType(c);
     if (workType instanceof Response) return workType;
-    const aiRequest = parseAiRequest(c);
+    const aiRequest = await parseAiRequest(c, deps.projects);
     if (aiRequest instanceof Response) return aiRequest;
 
     const start = c.req.query("start");
@@ -621,7 +684,7 @@ export function createApp(deps: AppDependencies): Hono {
     if (dayType instanceof Response) return dayType;
     const workType = parseWorkType(c);
     if (workType instanceof Response) return workType;
-    const aiRequest = parseAiRequest(c);
+    const aiRequest = await parseAiRequest(c, deps.projects);
     if (aiRequest instanceof Response) return aiRequest;
 
     const monthAnyDate = c.req.query("month");
@@ -656,7 +719,7 @@ export function createApp(deps: AppDependencies): Hono {
     if (dayType instanceof Response) return dayType;
     const workType = parseWorkType(c);
     if (workType instanceof Response) return workType;
-    const aiRequest = parseAiRequest(c);
+    const aiRequest = await parseAiRequest(c, deps.projects);
     if (aiRequest instanceof Response) return aiRequest;
 
     const days = parseDaysParam(c);
@@ -724,7 +787,7 @@ export function createApp(deps: AppDependencies): Hono {
     if (dayType instanceof Response) return dayType;
     const workType = parseWorkType(c);
     if (workType instanceof Response) return workType;
-    const aiRequest = parseAiRequest(c);
+    const aiRequest = await parseAiRequest(c, deps.projects);
     if (aiRequest instanceof Response) return aiRequest;
 
     const days = parseDaysParam(c);
@@ -1067,14 +1130,133 @@ export function createApp(deps: AppDependencies): Hono {
     return c.body(null, 204);
   });
 
+  // ---------- Projects (docs/PLAN_PROJECT_TRACKING.md) ----------
+  //
+  // A sub-level of work time, maintained here and fetched by the trackers
+  // from `GET /api/tracker/projects`. Archived rather than deleted; a hard
+  // delete is only possible once archived and turns the project's events
+  // into "no project". The default project has a history like the tracking
+  // mode, so changing it never moves past time.
+
+  const listProjectsResponse = async (includeArchived: boolean) => {
+    const [projects, defaultProjectId] = await Promise.all([
+      deps.projects.list(includeArchived),
+      deps.projects.getDefaultProjectId(),
+    ]);
+    return { projects: projects.map((p) => projectResponse(p, defaultProjectId)), defaultProjectId };
+  };
+
+  /** Whether another active project already uses `name` (case-insensitive). */
+  const isProjectNameTaken = async (name: string, exceptId?: string) =>
+    (await deps.projects.list(false)).some((p) => p.id !== exceptId && p.name.toLowerCase() === name.toLowerCase());
+
+  const nameError = `name must be 1-${PROJECT_NAME_MAX_LENGTH} characters without control characters`;
+
+  app.get("/api/projects", async (c) => {
+    const includeArchived = parseBooleanParam(c, "includeArchived");
+    if (includeArchived instanceof Response) return includeArchived;
+    return c.json(await listProjectsResponse(includeArchived));
+  });
+
+  app.post("/api/projects", async (c) => {
+    const body = await c.req.json<{ name?: unknown; color?: unknown }>().catch(() => ({ name: undefined, color: undefined }));
+    const name = normalizeProjectName(body.name);
+    if (name === null) return c.json({ error: nameError }, 400);
+    const color = normalizeProjectColor(body.color);
+    if (color === null) return c.json({ error: "color must be #rrggbb" }, 400);
+    if (await isProjectNameTaken(name)) return c.json({ error: `A project named ${name} already exists` }, 409);
+
+    const created = await deps.projects.create({ name, color });
+    return c.json(projectResponse(created, await deps.projects.getDefaultProjectId()), 201);
+  });
+
+  // Must be registered before "/api/projects/:id", which would otherwise take "default" as an id.
+  app.put("/api/projects/default", async (c) => {
+    const body = await c.req.json<{ projectId?: unknown }>().catch(() => ({ projectId: undefined }));
+    if (body.projectId !== null) {
+      if (!isProjectId(body.projectId)) return c.json({ error: "projectId must be a project id or null" }, 400);
+      const project = await deps.projects.getById(body.projectId);
+      if (!project) return c.json({ error: "Unknown project" }, 400);
+      if (project.archivedAt !== null) return c.json({ error: "An archived project can't be the default" }, 400);
+    }
+    await deps.projects.setDefaultProject(body.projectId === null ? null : body.projectId.toLowerCase(), now());
+    return c.json(await listProjectsResponse(false));
+  });
+
+  app.patch("/api/projects/:id", async (c) => {
+    const id = c.req.param("id");
+    if (!isProjectId(id)) return c.json({ error: "Project not found" }, 404);
+    const existing = await deps.projects.getById(id);
+    if (!existing) return c.json({ error: "Project not found" }, 404);
+
+    const body = await c.req
+      .json<{ name?: unknown; color?: unknown; sortOrder?: unknown; archived?: unknown }>()
+      .catch(() => null);
+    if (body === null || typeof body !== "object") return c.json({ error: "Invalid body" }, 400);
+
+    const update: ProjectUpdate = {};
+    if (body.name !== undefined) {
+      const name = normalizeProjectName(body.name);
+      if (name === null) return c.json({ error: nameError }, 400);
+      update.name = name;
+    }
+    if (body.color !== undefined) {
+      const color = normalizeProjectColor(body.color);
+      if (color === null) return c.json({ error: "color must be #rrggbb" }, 400);
+      update.color = color;
+    }
+    if (body.sortOrder !== undefined) {
+      if (!Number.isInteger(body.sortOrder)) return c.json({ error: "sortOrder must be an integer" }, 400);
+      update.sortOrder = body.sortOrder as number;
+    }
+    if (body.archived !== undefined) {
+      if (typeof body.archived !== "boolean") return c.json({ error: "archived must be true or false" }, 400);
+      if (body.archived !== (existing.archivedAt !== null)) update.archivedAt = body.archived ? now() : null;
+    }
+
+    // The name must be unique among the projects that will be active afterwards.
+    const willBeActive = update.archivedAt === undefined ? existing.archivedAt === null : update.archivedAt === null;
+    const finalName = update.name ?? existing.name;
+    if (willBeActive && (update.name !== undefined || update.archivedAt === null) && (await isProjectNameTaken(finalName, id))) {
+      return c.json({ error: `A project named ${finalName} already exists` }, 409);
+    }
+
+    const updated = await deps.projects.update(id, update);
+    if (!updated) return c.json({ error: "Project not found" }, 404);
+    // An archived project can't stay the default: from now on there is none.
+    if (update.archivedAt !== undefined && update.archivedAt !== null && (await deps.projects.getDefaultProjectId()) === id) {
+      await deps.projects.setDefaultProject(null, now());
+    }
+    return c.json(projectResponse(updated, await deps.projects.getDefaultProjectId()));
+  });
+
+  app.delete("/api/projects/:id", async (c) => {
+    const id = c.req.param("id");
+    if (!isProjectId(id)) return c.json({ error: "Project not found" }, 404);
+    const project = await deps.projects.getById(id);
+    if (!project) return c.json({ error: "Project not found" }, 404);
+    if (project.archivedAt === null) {
+      return c.json({ error: "Project must be archived before it can be permanently deleted" }, 409);
+    }
+    await deps.events.detachProject(id);
+    await deps.projects.delete(id);
+    return c.body(null, 204);
+  });
+
   // ---------- Event ingestion (trackers) ----------
 
   app.post("/api/events", async (c) => {
     const device = c.get("device");
 
     const body = await c.req
-      .json<{ timestamp?: string; timestamps?: string[]; workType?: WorkType | null; aiTools?: (string | null)[] }>()
-      .catch(() => ({ timestamp: undefined, timestamps: undefined, workType: undefined, aiTools: undefined }));
+      .json<{
+        timestamp?: string;
+        timestamps?: string[];
+        workType?: WorkType | null;
+        aiTools?: (string | null)[];
+        project?: unknown;
+      }>()
+      .catch(() => ({ timestamp: undefined, timestamps: undefined, workType: undefined, aiTools: undefined, project: undefined }));
     const raw = body.timestamps ?? (body.timestamp ? [body.timestamp] : []);
 
     // The work type the tracker had selected when it captured this batch;
@@ -1084,6 +1266,11 @@ export function createApp(deps: AppDependencies): Hono {
     if (workType !== null && !WORK_TYPE_VALUES.includes(workType)) {
       return c.json({ error: `workType must be one of: ${WORK_TYPE_VALUES.join(", ")}, or null` }, 400);
     }
+
+    // The project the tracker had selected for this batch (v1.50); missing
+    // means "follow the default", which is what older trackers imply.
+    let projectChoice = parseProjectChoice(body.project);
+    if (projectChoice !== null && typeof projectChoice === "object") return c.json({ error: projectChoice.error }, 400);
 
     if (raw.length > MAX_EVENTS_PER_REQUEST) {
       return c.json({ error: `At most ${MAX_EVENTS_PER_REQUEST} timestamps per request` }, 400);
@@ -1118,7 +1305,15 @@ export function createApp(deps: AppDependencies): Hono {
       return c.json({ error: "No valid timestamps provided" }, 400);
     }
 
-    await deps.events.insertEvents(device.id, parsed, workType, parsedAiTools);
+    // An unknown project id can only come from a project deleted while the
+    // events sat in the tracker's queue. Rejecting the batch would make the
+    // tracker drop it and lose the time, so it's stored as "no project",
+    // which is what deleting a project means anyway.
+    if (projectChoice !== null && projectChoice !== NO_PROJECT && !(await deps.projects.getById(projectChoice))) {
+      projectChoice = NO_PROJECT;
+    }
+
+    await deps.events.insertEvents(device.id, parsed, workType, parsedAiTools, projectChoice);
     await deps.devices.touchLastSeen(device.id, now());
 
     // The device's current tracking mode rides along on every accepted
@@ -1128,7 +1323,19 @@ export function createApp(deps: AppDependencies): Hono {
     // `acceptsWorkType` / `acceptsAiTools` tell a tracker that its `workType`
     // / `aiTools` were stored; a server before v1.30 / v1.35 silently ignores
     // the field and omits the flag.
-    return c.json({ trackingMode: device.trackingMode, acceptsWorkType: true, acceptsAiTools: true }, 201);
+    // `acceptsProject` (v1.50) is the same for `project`, and the current
+    // default project rides along so the tracker's "(default)" label follows
+    // the dashboard without polling.
+    return c.json(
+      {
+        trackingMode: device.trackingMode,
+        acceptsWorkType: true,
+        acceptsAiTools: true,
+        acceptsProject: true,
+        defaultProjectId: await deps.projects.getDefaultProjectId(),
+      },
+      201,
+    );
   });
 
   // ---------- Tracker self-service (device API key) ----------
@@ -1151,6 +1358,16 @@ export function createApp(deps: AppDependencies): Hono {
   // The AI tool list the tracker matches the frontmost app against (read-only
   // here; the dashboard edits it at `/api/settings/ai-tracking`).
   app.get("/api/tracker/ai-config", async (c) => c.json(await deps.settings.getAiTracking()));
+
+  // The active projects and the default, for the tracker's menu (read-only;
+  // the dashboard edits them at `/api/projects`).
+  app.get("/api/tracker/projects", async (c) => {
+    const { projects, defaultProjectId } = await listProjectsResponse(false);
+    return c.json({
+      projects: projects.map(({ id, name, color }) => ({ id, name, color })),
+      defaultProjectId,
+    });
+  });
 
   // The tracker's "add the frontmost app as AI tool" menu item: a deliberate,
   // user-initiated way to put an app on the list without looking up its bundle

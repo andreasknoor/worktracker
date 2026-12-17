@@ -144,6 +144,13 @@ Authorization: Bearer <WIDGET_API_TOKEN>
   `{ "seconds", "isActive" }` plus `aiSeconds` with `?aiOverlay=true`. `total`
   is all tracked time merged, so it can be less than work + leisure when a work
   and a leisure device overlap. The token therefore also reads leisure time.
+- With `?projects=true` (v1.50) the answer also has `projects`: every active
+  project in the dashboard's order, `{ "id", "name", "color", "isDefault",
+  "seconds" }`, with today's work time attributed to it (0 included), and
+  `noProjectSeconds`, today's work time without a project. Summed as
+  recorded, not stretched to "now" like `workSeconds`, so during a running
+  session the projects can trail `workSeconds` by up to one poll interval.
+  The token therefore also reads project names. See "Projects" below.
 - `401` for a missing, wrong or unconfigured token, a dashboard session
   cookie without the token, and a device API key.
 
@@ -223,7 +230,61 @@ Optionally with the AI tool each event was captured in (v1.35), parallel to `tim
 - Ingestion is idempotent: `activity_events` has a unique index on `(device_id, timestamp_utc)` and inserts use `ON CONFLICT DO NOTHING`, so a tracker re-sending a batch after a timeout or partial failure creates no duplicates (and the first stored `workType` stays). **The migration `scripts/migrations/2026-09-19-unique-activity-events.mjs` must be run before deploying code that relies on this**, otherwise `ON CONFLICT` fails with a 500.
 - Trackers send at most 1000 timestamps per request (chunked), retry 5xx/network/401 with exponential backoff, and drop a chunk only on 400/413/422.
 - Server resolves the key to a `device_id`, inserts one row per timestamp into `activity_events`, and updates that device's `last_seen_at`.
-- `201` with `{ "trackingMode": "auto" | "alwaysWork" | "alwaysLeisure", "acceptsWorkType": true }`: the device's current tracking mode, so a tracker learns about a change made in the dashboard within one flush interval without polling (the device row is already loaded for authentication — no extra query). Servers before v1.24 answered with an empty body; trackers accept both. `acceptsWorkType` (v1.30) tells a tracker its `workType` was stored; a tracker that sent one and doesn't see the flag is talking to an older server that silently ignored it, and says so in its menu. `acceptsAiTools` (v1.35) is the same for `aiTools`.
+- `project` (v1.50): the project the tracker had selected for the whole batch: `{ "mode": "default" }` (follow the default project), `{ "mode": "none" }` (explicitly no project) or `{ "mode": "project", "id": "<uuid>" }`. Missing or `null` means "default", which is what older trackers imply. Anything else is `400`. Stored per event (`activity_events.project_mode` / `project_id`) for the same offline-queue reason as `workType`; one choice per request, trackers split their batches where it changes. A well-formed id of a project that doesn't exist (deleted while the events were queued) is stored as "no project" rather than rejected, since a `400` would make the tracker drop the time. Archived projects are accepted. See "Projects".
+- `201` with `{ "trackingMode": "auto" | "alwaysWork" | "alwaysLeisure", "acceptsWorkType": true }`: the device's current tracking mode, so a tracker learns about a change made in the dashboard within one flush interval without polling (the device row is already loaded for authentication — no extra query). Servers before v1.24 answered with an empty body; trackers accept both. `acceptsWorkType` (v1.30) tells a tracker its `workType` was stored; a tracker that sent one and doesn't see the flag is talking to an older server that silently ignored it, and says so in its menu. `acceptsAiTools` (v1.35) is the same for `aiTools`, `acceptsProject` (v1.50) for `project`. `defaultProjectId` (v1.50) is the current default project (or `null`), so the tracker's "(default)" label follows the dashboard without polling.
+
+## Projects
+
+Projects (v1.50, `docs/PLAN_PROJECT_TRACKING.md`) are a **sub-level of work
+time**. Every moment of work time belongs to one project or to none:
+
+1. leisure time never has a project;
+2. an explicit choice the tracker stamped on the events (`project` in `POST
+   /api/events`: a project, or explicitly none) wins;
+3. otherwise the **default project in effect at that moment**, from its
+   history. Before the first default was set there was none, so all time
+   tracked before projects existed is "no project".
+
+Like the work type, both sources count by their value when the activity
+happened: changing the default never moves past time. A project that is
+hard-deleted turns its events into "no project".
+
+### `GET /api/projects?includeArchived=true|false` (dashboard session)
+```json
+{
+  "projects": [{ "id": "…", "name": "P1", "color": "#2bb3a3", "sortOrder": 0, "archived": false, "isDefault": true }],
+  "defaultProjectId": "…"
+}
+```
+Sorted by `sortOrder`, then creation. Archived projects only with
+`includeArchived=true` (default `false`).
+
+### `POST /api/projects` (dashboard session)
+`{ "name": "P1", "color": "#2bb3a3" }` → `201` with the project, appended at
+the end of the order. `name`: 1–40 characters after trimming, no control
+characters; `color`: `#rrggbb` (stored in lower case). `400` otherwise, `409`
+when an active project already has the name (case-insensitive).
+
+### `PATCH /api/projects/{id}` (dashboard session)
+Any of `{ "name", "color", "sortOrder" (integer), "archived" (boolean) }` →
+the project. Same validation and `409` as above; unarchiving into a name an
+active project took meanwhile is `409` too. Archiving the default project
+also sets "no default" from now on. `404` for an unknown id.
+
+### `DELETE /api/projects/{id}` (dashboard session)
+Hard delete → `204`; only of an archived project (`409` otherwise). Its
+events become "no project", its rows in the default history "no default".
+
+### `PUT /api/projects/default` (dashboard session)
+`{ "projectId": "<id>" | null }` → the same answer as `GET /api/projects`.
+Appends to the default history, effective from the server's receive time,
+only on an actual change. `400` for a malformed, unknown or archived project.
+
+### `GET /api/tracker/projects` (device key)
+```json
+{ "projects": [{ "id": "…", "name": "P1", "color": "#2bb3a3" }], "defaultProjectId": "…" }
+```
+The active projects in order, for the tracker's menu.
 
 ## AI tool list
 
@@ -399,6 +460,19 @@ With `aiOverlay=true`:
 | `week-timeline` | `aiSegments` on every day: `[{ "startMinutes": 559.5, "endMinutes": 580, "tools": ["Claude Code"] }]`, cut wherever the set of tools in use changes |
 | `summary` | `aiHours` (the period's AI time), `aiByTool`: `[{ "tool": "Claude Code", "hours": 12.3 }, ...]` sorted by hours, and `aiHours` on every `daily` entry. Honors `dayType` like `totalHours`. |
 | `sessions` | `aiMinutes` on every row: how many of its minutes were AI time |
+
+## Project filtering
+
+`GET /api/stats/week`, `/weeks`, `/week-timeline`, `/month`, `/summary` and
+`/sessions` accept `?project=<id>|none` (v1.50): only work time attributed to
+that project (see "Projects"), or with `none` work time without a project.
+Applied per device before merging, like `aiOnly`, so it combines with
+`workType`, `dayType`, `deviceId`, `aiOnly` and `aiOverlay`. Project time is
+work time, so `workType=leisure` together with a project yields nothing.
+A malformed value is `400`; an unknown id is `404` (like `deviceId`), so a
+stale id cached by the dashboard shows up as an error rather than as empty
+data. Without the parameter, the project stamp and the default history aren't
+loaded. `live` and `first-activity` don't accept it.
 
 ## Work/leisure attribution (overview chart) and device attribution (live session)
 

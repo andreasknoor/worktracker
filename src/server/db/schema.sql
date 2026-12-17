@@ -48,6 +48,36 @@ CREATE TABLE device_tracking_mode_history (
 
 CREATE INDEX device_tracking_mode_history_device_idx ON device_tracking_mode_history (device_id, effective_from);
 
+-- Projects (docs/PLAN_PROJECT_TRACKING.md): a sub-level of work time,
+-- maintained in the dashboard. Archived instead of deleted, so their time
+-- stays theirs; a hard delete (only of an archived project) turns its events
+-- into "no project".
+CREATE TABLE projects (
+  id          uuid PRIMARY KEY DEFAULT gen_random_uuid(),
+  name        text NOT NULL CHECK (char_length(name) BETWEEN 1 AND 40),
+  color       text NOT NULL CHECK (color ~ '^#[0-9a-f]{6}$'),
+  sort_order  integer NOT NULL DEFAULT 0,
+  archived_at timestamptz,
+  created_at  timestamptz NOT NULL DEFAULT now()
+);
+
+CREATE UNIQUE INDEX projects_active_name_idx ON projects (lower(name)) WHERE archived_at IS NULL;
+
+-- Every change of the default project, from the server's receive time on.
+-- project_id NULL = no default from then on; no row at all = never a default,
+-- so all time before the first row is "no project". The current default is
+-- the latest row. Work time without an explicit project choice belongs to the
+-- default in effect when it happened (see attributeProjects() in
+-- packages/core/src/projectAttribution.ts).
+CREATE TABLE default_project_history (
+  id             bigserial PRIMARY KEY,
+  project_id     uuid REFERENCES projects (id) ON DELETE SET NULL,
+  effective_from timestamptz NOT NULL,
+  created_at     timestamptz NOT NULL DEFAULT now()
+);
+
+CREATE INDEX default_project_history_effective_idx ON default_project_history (effective_from);
+
 CREATE TABLE activity_events (
   id            bigserial PRIMARY KEY,
   -- Nullable: permanently deleting a device (as opposed to soft-revoking it)
@@ -70,8 +100,18 @@ CREATE TABLE activity_events (
   -- the list of tools is maintained in the dashboard. See aiIntervalsByTool()
   -- in packages/core/src/aiAttribution.ts.
   ai_tool       text CHECK (char_length(ai_tool) BETWEEN 1 AND 40),
+  -- The project chosen in the tracker when this event was captured:
+  -- project_mode NULL = follow the default project (every event before the
+  -- rollout), 'none' = explicitly no project, 'project' = project_id. A
+  -- hard-deleted project leaves 'project' with project_id NULL, which reads
+  -- as no project. Per event for the same offline-queue reason as work_type.
+  project_mode  text CHECK (project_mode IN ('none', 'project')),
+  project_id    uuid REFERENCES projects (id) ON DELETE SET NULL,
   created_at    timestamptz NOT NULL DEFAULT now()
 );
+
+ALTER TABLE activity_events ADD CONSTRAINT activity_events_project_chk
+  CHECK (project_id IS NULL OR project_mode = 'project');
 
 CREATE INDEX activity_events_device_timestamp_idx ON activity_events (device_id, timestamp_utc);
 CREATE INDEX activity_events_timestamp_idx ON activity_events (timestamp_utc);

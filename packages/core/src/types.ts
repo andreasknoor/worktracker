@@ -48,4 +48,32 @@ export interface StampedEvent {
   timestamp: Timestamp;
   workType: WorkType | null;
   aiTool?: string | null;
+  /** The tracker's project choice (missing: `null`, follow the default). See `ProjectChoice`. */
+  projectChoice?: ProjectChoice;
+}
+
+/**
+ * The project choice a tracker stamped on an event: `null` = follow the
+ * default project in effect at the time, `NO_PROJECT` = explicitly no
+ * project, anything else = that project's id. Project ids are uuids, so they
+ * can't collide with `NO_PROJECT`. See docs/PLAN_PROJECT_TRACKING.md.
+ */
+export type ProjectChoice = string | null;
+
+export const NO_PROJECT = "none";
+
+/** A point where the project choice stamped on a device's events changes (see `projectChoiceChangesFromEvents`). */
+export interface ProjectChoiceChange {
+  effectiveFrom: Timestamp;
+  choice: ProjectChoice;
+}
+
+/**
+ * One row of the default-project history: `projectId` (or no default, `null`)
+ * applies to work time without an explicit project choice from
+ * `effectiveFrom` until the next change.
+ */
+export interface DefaultProjectChange {
+  effectiveFrom: Timestamp;
+  projectId: string | null;
 }

@@ -53,9 +53,41 @@ Raw activity timestamps only — never key content or window titles. The one exc
 | `timestamp_utc` | timestamptz | when the input event occurred (client-observed time, sent as UTC) |
 | `work_type` | text, **nullable**, `'work'` / `'leisure'` | the work type chosen in the tracker's menu when the event was captured (v1.30); `NULL` = "as defined on the server", i.e. the device's tracking-mode history decides. Every event before v1.30 is `NULL`. Stamped per event because events can sit in a tracker's offline queue for days (`scripts/migrations/2026-10-02-event-work-type.mjs`). |
 | `ai_tool` | text, **nullable**, 1–40 chars | the AI tool the user was working in when the event was captured (v1.35), a label from the AI tool list such as `Claude Code` or `ChatGPT`; `NULL` = none, or a tracker that doesn't report it (every event before v1.35). A free label, not an enum, since the list is maintained in the dashboard. Stamped per event for the same offline-queue reason as `work_type` (`scripts/migrations/2026-12-02-event-ai-tool.mjs`). |
+| `project_mode` | text, **nullable**, `'none'` / `'project'` | the project choice in the tracker's menu when the event was captured (v1.50): `NULL` = follow the default project (every event before v1.50), `'none'` = explicitly no project, `'project'` = `project_id`. `'project'` without an id (the project was hard-deleted) reads as no project. Per event for the same offline-queue reason as `work_type` (`scripts/migrations/2026-12-17-projects.mjs`). |
+| `project_id` | uuid FK → `projects.id`, **nullable**, `ON DELETE SET NULL` | only with `project_mode = 'project'` (check constraint) |
 | `created_at` | timestamptz | server insert time (for debugging/ops, not used in calculations) |
 
 Index: `(device_id, timestamp_utc)` and a plain index on `timestamp_utc` for cross-device range queries.
+
+## `projects`
+
+A sub-level of work time (v1.50, `docs/PLAN_PROJECT_TRACKING.md`),
+maintained in the dashboard.
+
+| Column | Type | Notes |
+|---|---|---|
+| `id` | uuid | primary key |
+| `name` | text | 1–40 characters; unique (case-insensitive) among active projects |
+| `color` | text | `#rrggbb`, lower case |
+| `sort_order` | integer | order in menus, filter and Stream Deck cycle |
+| `archived_at` | timestamptz, nullable | archived projects keep their time but leave all menus |
+| `created_at` | timestamptz | |
+
+## `default_project_history`
+
+Every change of the default project, effective from the server's receive
+time. `project_id` NULL means "no default from then on"; with no row at all
+there has never been one, so time before the first row has no project. The
+current default is the latest row. Work time without an explicit project
+choice belongs to the default in effect when it happened (`attributeProjects`
+in `packages/core/src/projectAttribution.ts`).
+
+| Column | Type | Notes |
+|---|---|---|
+| `id` | bigserial | tie-breaker for equal `effective_from` |
+| `project_id` | uuid, nullable | `ON DELETE SET NULL` |
+| `effective_from` | timestamptz | |
+| `created_at` | timestamptz | |
 
 ## `settings`
 

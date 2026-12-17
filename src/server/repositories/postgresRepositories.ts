@@ -1,5 +1,5 @@
 import type { Pool } from "pg";
-import type { StampedEvent, TrackingMode, TrackingModeChange, WorkType } from "@worktracker/core";
+import { NO_PROJECT, type DefaultProjectChange, type ProjectChoice, type StampedEvent, type TrackingMode, type TrackingModeChange, type WorkType } from "@worktracker/core";
 import {
   parseStoredAiTrackingConfig,
   type AiTrackingConfig,
@@ -12,7 +12,11 @@ import type {
   DevicesRepository,
   GlobalSettings,
   NewDevice,
+  NewProject,
   Platform,
+  Project,
+  ProjectUpdate,
+  ProjectsRepository,
   SettingsRepository,
 } from "./types.js";
 import { DEFAULT_GLOBAL_SETTINGS } from "./types.js";
@@ -203,10 +207,24 @@ interface StampedEventRow {
   timestamp_utc: Date;
   work_type: WorkType | null;
   ai_tool: string | null;
+  project_mode: "none" | "project" | null;
+  project_id: string | null;
 }
 
+const STAMPED_COLUMNS = "timestamp_utc, work_type, ai_tool, project_mode, project_id";
+
 function toStampedEvent(row: StampedEventRow): StampedEvent {
-  return { timestamp: row.timestamp_utc.getTime(), workType: row.work_type, aiTool: row.ai_tool };
+  // 'project' without an id: the project was deleted, which means no project.
+  const projectChoice: ProjectChoice =
+    row.project_mode === null ? null : row.project_mode === "none" ? NO_PROJECT : (row.project_id ?? NO_PROJECT);
+  return { timestamp: row.timestamp_utc.getTime(), workType: row.work_type, aiTool: row.ai_tool, projectChoice };
+}
+
+/** The two columns a project choice is stored in. */
+function projectColumns(choice: ProjectChoice): [mode: "none" | "project" | null, id: string | null] {
+  if (choice === null) return [null, null];
+  if (choice === NO_PROJECT) return ["none", null];
+  return ["project", choice];
 }
 
 export class PostgresActivityEventsRepository implements ActivityEventsRepository {
@@ -217,23 +235,32 @@ export class PostgresActivityEventsRepository implements ActivityEventsRepositor
     timestampsMs: readonly number[],
     workType: WorkType | null = null,
     aiTools: readonly (string | null)[] = [],
+    projectChoice: ProjectChoice = null,
   ): Promise<void> {
+    const [projectMode, projectId] = projectColumns(projectChoice);
     for (let offset = 0; offset < timestampsMs.length; offset += INSERT_CHUNK_SIZE) {
       const chunk = timestampsMs.slice(offset, offset + INSERT_CHUNK_SIZE);
 
       const values: string[] = [];
-      const params: unknown[] = [deviceId, workType];
+      const params: unknown[] = [deviceId, workType, projectMode, projectId];
       chunk.forEach((ts, i) => {
-        values.push(`($1, $${params.length + 1}, $2, $${params.length + 2})`);
+        values.push(`($1, $${params.length + 1}, $2, $${params.length + 2}, $3, $4)`);
         params.push(new Date(ts), aiTools[offset + i] ?? null);
       });
 
       await this.pool.query(
-        `INSERT INTO activity_events (device_id, timestamp_utc, work_type, ai_tool) VALUES ${values.join(", ")}
+        `INSERT INTO activity_events (device_id, timestamp_utc, work_type, ai_tool, project_mode, project_id)
+         VALUES ${values.join(", ")}
          ON CONFLICT (device_id, timestamp_utc) DO NOTHING`,
         params,
       );
     }
+  }
+
+  async detachProject(_projectId: string): Promise<void> {
+    // Nothing to do: the foreign key's ON DELETE SET NULL detaches the events
+    // when the project row is deleted, and a 'project' row without an id
+    // reads as no project (toStampedEvent).
   }
 
   async getEventsInRangeForDevice(deviceId: string, startMs: number, endExclusiveMs: number): Promise<number[]> {
@@ -248,7 +275,7 @@ export class PostgresActivityEventsRepository implements ActivityEventsRepositor
 
   async getStampedEventsInRangeForDevice(deviceId: string, startMs: number, endExclusiveMs: number): Promise<StampedEvent[]> {
     const result = await this.pool.query<StampedEventRow>(
-      `SELECT timestamp_utc, work_type, ai_tool FROM activity_events
+      `SELECT ${STAMPED_COLUMNS} FROM activity_events
        WHERE device_id = $1 AND timestamp_utc >= $2 AND timestamp_utc < $3
        ORDER BY timestamp_utc ASC`,
       [deviceId, new Date(startMs), new Date(endExclusiveMs)],
@@ -294,12 +321,107 @@ export class PostgresActivityEventsRepository implements ActivityEventsRepositor
 
   async getStampedOrphanedEventsInRange(startMs: number, endExclusiveMs: number): Promise<StampedEvent[]> {
     const result = await this.pool.query<StampedEventRow>(
-      `SELECT timestamp_utc, work_type, ai_tool FROM activity_events
+      `SELECT ${STAMPED_COLUMNS} FROM activity_events
        WHERE device_id IS NULL AND timestamp_utc >= $1 AND timestamp_utc < $2
        ORDER BY timestamp_utc ASC`,
       [new Date(startMs), new Date(endExclusiveMs)],
     );
     return result.rows.map(toStampedEvent);
+  }
+}
+
+interface ProjectRow {
+  id: string;
+  name: string;
+  color: string;
+  sort_order: number;
+  created_at: Date;
+  archived_at: Date | null;
+}
+
+function toProject(row: ProjectRow): Project {
+  return {
+    id: row.id,
+    name: row.name,
+    color: row.color,
+    sortOrder: row.sort_order,
+    createdAt: row.created_at.getTime(),
+    archivedAt: row.archived_at?.getTime() ?? null,
+  };
+}
+
+export class PostgresProjectsRepository implements ProjectsRepository {
+  constructor(private readonly pool: Pool) {}
+
+  async list(includeArchived: boolean): Promise<Project[]> {
+    const result = await this.pool.query<ProjectRow>(
+      `SELECT * FROM projects ${includeArchived ? "" : "WHERE archived_at IS NULL"} ORDER BY sort_order, created_at, id`,
+    );
+    return result.rows.map(toProject);
+  }
+
+  async getById(id: string): Promise<Project | null> {
+    const result = await this.pool.query<ProjectRow>(`SELECT * FROM projects WHERE id = $1`, [id]);
+    return result.rows[0] ? toProject(result.rows[0]) : null;
+  }
+
+  async create(project: NewProject): Promise<Project> {
+    const result = await this.pool.query<ProjectRow>(
+      `INSERT INTO projects (name, color, sort_order)
+       VALUES ($1, $2, (SELECT COALESCE(MAX(sort_order) + 1, 0) FROM projects))
+       RETURNING *`,
+      [project.name, project.color],
+    );
+    return toProject(result.rows[0]!);
+  }
+
+  async update(id: string, update: ProjectUpdate): Promise<Project | null> {
+    const sets: string[] = [];
+    const params: unknown[] = [id];
+    const set = (column: string, value: unknown) => {
+      params.push(value);
+      sets.push(`${column} = $${params.length}`);
+    };
+    if (update.name !== undefined) set("name", update.name);
+    if (update.color !== undefined) set("color", update.color);
+    if (update.sortOrder !== undefined) set("sort_order", update.sortOrder);
+    if (update.archivedAt !== undefined) set("archived_at", update.archivedAt === null ? null : new Date(update.archivedAt));
+    if (sets.length === 0) return this.getById(id);
+    const result = await this.pool.query<ProjectRow>(
+      `UPDATE projects SET ${sets.join(", ")} WHERE id = $1 RETURNING *`,
+      params,
+    );
+    return result.rows[0] ? toProject(result.rows[0]) : null;
+  }
+
+  async delete(id: string): Promise<boolean> {
+    const result = await this.pool.query(`DELETE FROM projects WHERE id = $1`, [id]);
+    return (result.rowCount ?? 0) > 0;
+  }
+
+  async getDefaultHistory(): Promise<DefaultProjectChange[]> {
+    const result = await this.pool.query<{ effective_from: Date; project_id: string | null }>(
+      `SELECT effective_from, project_id FROM default_project_history ORDER BY effective_from, id`,
+    );
+    return result.rows.map((r) => ({ effectiveFrom: r.effective_from.getTime(), projectId: r.project_id }));
+  }
+
+  async getDefaultProjectId(): Promise<string | null> {
+    const result = await this.pool.query<{ project_id: string | null }>(
+      `SELECT project_id FROM default_project_history ORDER BY effective_from DESC, id DESC LIMIT 1`,
+    );
+    return result.rows[0]?.project_id ?? null;
+  }
+
+  async setDefaultProject(projectId: string | null, atMs: number): Promise<void> {
+    // One statement, appending only on an actual change (like setTrackingMode).
+    await this.pool.query(
+      `INSERT INTO default_project_history (project_id, effective_from)
+       SELECT $1::uuid, $2
+       WHERE (SELECT project_id FROM default_project_history ORDER BY effective_from DESC, id DESC LIMIT 1)
+             IS DISTINCT FROM $1::uuid`,
+      [projectId, new Date(atMs)],
+    );
   }
 }
 

@@ -5,6 +5,7 @@ import { getPool } from "./db/client.js";
 import {
   PostgresActivityEventsRepository,
   PostgresDevicesRepository,
+  PostgresProjectsRepository,
   PostgresSettingsRepository,
 } from "./repositories/postgresRepositories.js";
 
@@ -19,6 +20,7 @@ const app = createApp({
   devices: new PostgresDevicesRepository(pool),
   events: new PostgresActivityEventsRepository(pool),
   settings: new PostgresSettingsRepository(pool),
+  projects: new PostgresProjectsRepository(pool),
 });
 
 app.use("/*", serveStatic({ root: "./public" }));
