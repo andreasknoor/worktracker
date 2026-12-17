@@ -22,10 +22,24 @@ protocol EventsAPIClient {
     /// them were captured under; nil ("as defined on the server") is
     /// omitted from the request. `aiTools` runs parallel to `timestamps`:
     /// the AI tool each event was captured in, nil for none; it is omitted
-    /// from the request when no event has one. See API_CONTRACT.md.
+    /// from the request when no event has one. `project` is the project
+    /// choice of all of them, omitted for "follow the default". See
+    /// API_CONTRACT.md.
+    func postEvents(
+        _ timestamps: [Date], workType: WorkType?, aiTools: [String?], project: ProjectChoice,
+        serverBaseURL: String, apiKey: String
+    ) async throws
+}
+
+extension EventsAPIClient {
     func postEvents(
         _ timestamps: [Date], workType: WorkType?, aiTools: [String?], serverBaseURL: String, apiKey: String
-    ) async throws
+    ) async throws {
+        try await postEvents(
+            timestamps, workType: workType, aiTools: aiTools, project: .followDefault,
+            serverBaseURL: serverBaseURL, apiKey: apiKey
+        )
+    }
 }
 
 /// Reads the AI tool list via `GET /api/tracker/ai-config`.
@@ -50,19 +64,37 @@ private struct EventsBatchBody: Encodable {
     /// nil (omitted) when none of the events has a tool; otherwise one entry
     /// per timestamp, JSON null for "no tool".
     let aiTools: [String?]?
+    /// nil (omitted) for "follow the default".
+    let project: ProjectBody?
+}
+
+private struct ProjectBody: Encodable {
+    let mode: String
+    let id: String?
+
+    init?(_ choice: ProjectChoice) {
+        switch choice {
+        case .followDefault: return nil
+        case .none: (mode, id) = ("none", nil)
+        case .project(let projectId): (mode, id) = ("project", projectId)
+        }
+    }
 }
 
 private struct EventsResponseBody: Decodable {
     let trackingMode: String?
     let acceptsWorkType: Bool?
     let acceptsAiTools: Bool?
+    let acceptsProject: Bool?
+    let defaultProjectId: String?
 }
 
 private struct TrackingModeBody: Decodable {
     let trackingMode: String
 }
 
-final class URLSessionEventsAPIClient: EventsAPIClient, TrackingModeAPIClient, AIConfigAPIClient, AIAppsAPIClient {
+final class URLSessionEventsAPIClient: EventsAPIClient, TrackingModeAPIClient, AIConfigAPIClient, AIAppsAPIClient,
+    ProjectsAPIClient {
     private let session: URLSession
     private let dateFormatter: ISO8601DateFormatter
 
@@ -82,6 +114,16 @@ final class URLSessionEventsAPIClient: EventsAPIClient, TrackingModeAPIClient, A
     /// May be called on any thread.
     var onAiToolsSupportReported: ((Bool) -> Void)?
 
+    /// Called with the current default project (nil: none) whenever a
+    /// v1.50+ server accepts a batch, so the menu follows dashboard changes
+    /// without polling. May be called on any thread.
+    var onDefaultProjectReported: ((String?) -> Void)?
+
+    /// Called after every accepted batch that carried a project choice:
+    /// false means a pre-v1.50 server that silently ignored it. May be
+    /// called on any thread.
+    var onProjectSupportReported: ((Bool) -> Void)?
+
     init(session: URLSession = .shared) {
         self.session = session
         let formatter = ISO8601DateFormatter()
@@ -90,14 +132,17 @@ final class URLSessionEventsAPIClient: EventsAPIClient, TrackingModeAPIClient, A
     }
 
     func postEvents(
-        _ timestamps: [Date], workType: WorkType?, aiTools: [String?], serverBaseURL: String, apiKey: String
+        _ timestamps: [Date], workType: WorkType?, aiTools: [String?], project: ProjectChoice,
+        serverBaseURL: String, apiKey: String
     ) async throws {
         let sendsAiTools = aiTools.contains { $0 != nil }
+        let projectBody = ProjectBody(project)
         let body = try JSONEncoder().encode(
             EventsBatchBody(
                 timestamps: timestamps.map { dateFormatter.string(from: $0) },
                 workType: workType,
-                aiTools: sendsAiTools ? aiTools : nil
+                aiTools: sendsAiTools ? aiTools : nil,
+                project: projectBody
             )
         )
         let data = try await send("POST", path: "api/events", body: body, serverBaseURL: serverBaseURL, apiKey: apiKey)
@@ -113,6 +158,22 @@ final class URLSessionEventsAPIClient: EventsAPIClient, TrackingModeAPIClient, A
         if sendsAiTools {
             onAiToolsSupportReported?(response?.acceptsAiTools == true)
         }
+        if response?.acceptsProject == true {
+            onDefaultProjectReported?(response?.defaultProjectId?.lowercased())
+        }
+        if projectBody != nil {
+            onProjectSupportReported?(response?.acceptsProject == true)
+        }
+    }
+
+    func getProjects(serverBaseURL: String, apiKey: String) async throws -> ProjectList {
+        let data = try await send("GET", path: "api/tracker/projects", body: nil, serverBaseURL: serverBaseURL, apiKey: apiKey)
+        guard var list = try? JSONDecoder().decode(ProjectList.self, from: data) else {
+            throw APIClientError.requestFailed(statusCode: -1)
+        }
+        list.defaultProjectId = list.defaultProjectId?.lowercased()
+        list.projects = list.projects.map { TrackerProject(id: $0.id.lowercased(), name: $0.name, color: $0.color) }
+        return list
     }
 
     func getAIConfig(serverBaseURL: String, apiKey: String) async throws -> AITrackingConfig {

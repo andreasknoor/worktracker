@@ -15,7 +15,9 @@ final class StatusBarController {
     private let trackingModeErrorMenuItem: NSMenuItem
     private let aiToolMenuItem: NSMenuItem
     private let aiToolErrorMenuItem: NSMenuItem
-    private var trackingModeItems: [WorkTypeSetting: NSMenuItem] = [:]
+    private let trackingModeMenu = NSMenu()
+    private let projectNoticeMenuItem: NSMenuItem
+    private let menuOpenObserver = MenuOpenObserver()
     private let openDashboardItem = NSMenuItem(title: "Open Dashboard", action: nil, keyEquivalent: "d")
     private let meetingMenuItem = NSMenuItem(title: "Meeting", action: nil, keyEquivalent: "")
     private let endMeetingItem = NSMenuItem(title: "End meeting now", action: nil, keyEquivalent: "")
@@ -24,7 +26,12 @@ final class StatusBarController {
     var onManualMeetingEnded: (() -> Void)?
     var onDetectCallsToggled: (() -> Void)?
     var onSettingsSaved: ((TrackerConfig) -> Void)?
-    var onWorkTypeSettingSelected: ((WorkTypeSetting) -> Void)?
+    var onTrackingSelected: ((TrackingSelection) -> Void)?
+    /// Called each time the menu opens (to refresh a stale project list).
+    var onMenuWillOpen: (() -> Void)? {
+        get { menuOpenObserver.onOpen }
+        set { menuOpenObserver.onOpen = newValue }
+    }
     var onMarkFrontmostAppAsAITool: (() -> Void)?
     var onInstallClaudeCodeHook: (() -> Void)?
 
@@ -55,6 +62,8 @@ final class StatusBarController {
         trackingModeMenuItem = NSMenuItem(title: "Tracking mode", action: nil, keyEquivalent: "")
         trackingModeErrorMenuItem = NSMenuItem(title: "", action: nil, keyEquivalent: "")
         trackingModeErrorMenuItem.isHidden = true
+        projectNoticeMenuItem = NSMenuItem(title: "", action: nil, keyEquivalent: "")
+        projectNoticeMenuItem.isHidden = true
         aiToolMenuItem = NSMenuItem(title: "", action: nil, keyEquivalent: "")
         aiToolErrorMenuItem = NSMenuItem(title: "", action: nil, keyEquivalent: "")
         aiToolErrorMenuItem.isHidden = true
@@ -70,25 +79,12 @@ final class StatusBarController {
         menu.addItem(errorMenuItem)
         menu.addItem(.separator())
 
-        let trackingModeMenu = NSMenu()
-        for setting in WorkTypeSetting.allCases {
-            let item = NSMenuItem(
-                title: setting.menuTitle(serverMode: nil), action: #selector(selectWorkTypeSetting(_:)), keyEquivalent: ""
-            )
-            item.target = self
-            item.representedObject = setting.rawValue
-            trackingModeMenu.addItem(item)
-            trackingModeItems[setting] = item
-        }
-        trackingModeMenu.addItem(.separator())
-        let trackingModeHint = NSMenuItem(title: "Applies from now on", action: nil, keyEquivalent: "")
-        trackingModeHint.isEnabled = false
-        trackingModeMenu.addItem(trackingModeHint)
         // The disabled hint stays disabled; AppKit would enable it otherwise.
         trackingModeMenu.autoenablesItems = false
         trackingModeMenuItem.submenu = trackingModeMenu
         menu.addItem(trackingModeMenuItem)
         menu.addItem(trackingModeErrorMenuItem)
+        menu.addItem(projectNoticeMenuItem)
 
         let meetingMenu = NSMenu()
         meetingMenu.autoenablesItems = false
@@ -136,10 +132,17 @@ final class StatusBarController {
         menu.addItem(.separator())
         menu.addItem(NSMenuItem(title: "Quit WorkTracker", action: #selector(NSApplication.terminate(_:)), keyEquivalent: "q"))
 
+        menu.delegate = menuOpenObserver
         statusItem.menu = menu
+        statusItem.button?.imagePosition = .imageLeft
 
         update(isActive: false, pendingCount: 0)
-        updateTrackingMode(initialConfig.workTypeSetting, serverMode: nil, serverIgnoresWorkType: false)
+        updateTracking(
+            entries: ProjectTracking.menuEntries(
+                workType: initialConfig.workTypeSetting, choice: initialConfig.projectChoice, list: .empty, serverMode: nil
+            ),
+            summary: "Tracking mode", menuBarLabel: nil, warning: nil, notice: nil
+        )
         updateAITool(nil, enabled: false, serverIgnoresAiTools: false)
         updateMeeting(manualEnd: nil, callActive: false, detectCalls: initialConfig.detectCalls)
     }
@@ -166,17 +169,49 @@ final class StatusBarController {
         aiToolErrorMenuItem.isHidden = !serverIgnoresAiTools
     }
 
-    /// Checks the selected setting. `serverMode` (nil while unknown) is shown
-    /// next to "As defined on server". `serverIgnoresWorkType` shows a
-    /// warning that a pre-v1.30 server dropped the work type.
-    func updateTrackingMode(_ setting: WorkTypeSetting, serverMode: TrackingMode?, serverIgnoresWorkType: Bool) {
-        trackingModeMenuItem.title = "Tracking mode: \(setting.menuTitle(serverMode: serverMode))"
-        for (itemSetting, item) in trackingModeItems {
-            item.title = itemSetting.menuTitle(serverMode: serverMode)
-            item.state = itemSetting == setting ? .on : .off
+    /// Rebuilds the tracking submenu (projects, No project, Leisure, As
+    /// defined on server; see `ProjectTracking.menuEntries`). More than
+    /// `ProjectTracking.maxInlineProjects` projects move into a nested
+    /// "Project" submenu. `menuBarLabel` sits next to the icon; `warning`
+    /// (an outdated server) and `notice` (a pinned project that's gone) are
+    /// one-line hints below the submenu.
+    func updateTracking(entries: [TrackingMenuEntry], summary: String, menuBarLabel: String?, warning: String?, notice: String?) {
+        trackingModeMenuItem.title = summary
+        trackingModeMenu.removeAllItems()
+
+        let projectEntries = entries.filter(\.isProjectEntry)
+        if projectEntries.count - 1 > ProjectTracking.maxInlineProjects {
+            let checked = projectEntries.first(where: \.isChecked)
+            let projectItem = NSMenuItem(title: "Project" + (checked.map { ": \($0.title)" } ?? ""), action: nil, keyEquivalent: "")
+            projectItem.state = checked == nil ? .off : .on
+            let projectMenu = NSMenu()
+            projectMenu.autoenablesItems = false
+            projectEntries.forEach { projectMenu.addItem(trackingItem(for: $0)) }
+            projectItem.submenu = projectMenu
+            trackingModeMenu.addItem(projectItem)
+        } else {
+            projectEntries.forEach { trackingModeMenu.addItem(trackingItem(for: $0)) }
         }
-        trackingModeErrorMenuItem.title = "⚠︎ Server ignores the tracking mode (update the server)"
-        trackingModeErrorMenuItem.isHidden = !serverIgnoresWorkType
+        trackingModeMenu.addItem(.separator())
+        entries.filter { !$0.isProjectEntry }.forEach { trackingModeMenu.addItem(trackingItem(for: $0)) }
+        trackingModeMenu.addItem(.separator())
+        let hint = NSMenuItem(title: "Applies from now on", action: nil, keyEquivalent: "")
+        hint.isEnabled = false
+        trackingModeMenu.addItem(hint)
+
+        statusItem.button?.title = menuBarLabel.map { " \($0)" } ?? ""
+        trackingModeErrorMenuItem.title = warning.map { "⚠︎ \($0)" } ?? ""
+        trackingModeErrorMenuItem.isHidden = warning == nil
+        projectNoticeMenuItem.title = notice ?? ""
+        projectNoticeMenuItem.isHidden = notice == nil
+    }
+
+    private func trackingItem(for entry: TrackingMenuEntry) -> NSMenuItem {
+        let item = NSMenuItem(title: entry.title, action: #selector(selectTracking(_:)), keyEquivalent: "")
+        item.target = self
+        item.representedObject = TrackingSelectionBox(entry.selection)
+        item.state = entry.isChecked ? .on : .off
+        return item
     }
 
     @objc private func startMeeting(_ sender: NSMenuItem) { onManualMeetingStarted?(sender.tag) }
@@ -185,9 +220,9 @@ final class StatusBarController {
     @objc private func markFrontmostApp() { onMarkFrontmostAppAsAITool?() }
     @objc private func installHook() { onInstallClaudeCodeHook?() }
 
-    @objc private func selectWorkTypeSetting(_ sender: NSMenuItem) {
-        guard let raw = sender.representedObject as? String, let setting = WorkTypeSetting(rawValue: raw) else { return }
-        onWorkTypeSettingSelected?(setting)
+    @objc private func selectTracking(_ sender: NSMenuItem) {
+        guard let box = sender.representedObject as? TrackingSelectionBox else { return }
+        onTrackingSelected?(box.selection)
     }
 
     func update(isActive: Bool, pendingCount: Int, lastSuccessfulSyncAt: Date? = nil, lastError: String? = nil) {
@@ -232,4 +267,16 @@ final class StatusBarController {
         }
         settingsWindowController?.show()
     }
+}
+
+/// Carries a `TrackingSelection` in `NSMenuItem.representedObject`.
+private final class TrackingSelectionBox: NSObject {
+    let selection: TrackingSelection
+    init(_ selection: TrackingSelection) { self.selection = selection }
+}
+
+/// The status menu's delegate, only to notice it opening.
+private final class MenuOpenObserver: NSObject, NSMenuDelegate {
+    var onOpen: (() -> Void)?
+    func menuWillOpen(_ menu: NSMenu) { onOpen?() }
 }

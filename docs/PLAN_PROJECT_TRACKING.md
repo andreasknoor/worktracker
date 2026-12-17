@@ -1,7 +1,7 @@
 # Plan: Tracking Time per Project
 
 Status: **phase 1 (server and core) implemented in v1.50, phase 2
-(dashboard) in v1.51**; phases 3–4 open. Written 2026-12-17 against v1.48.
+(dashboard) in v1.51, phase 3 (Mac tracker) in v1.52**; phase 4 open. Written 2026-12-17 against v1.48.
 Prototype of the Stream Deck keys (ring variants for the view key, states of
 the switch key, both side by side, the switch key clickable):
 https://claude.ai/artifact/5tZBRbG6Tc7fcoRiHPyBzG
@@ -322,11 +322,14 @@ Widget (`GET /api/widget/today`):
 - Menu-bar label: the resolved project's short name (truncated to ~8
   characters).
 - **Local control for the Stream Deck:**
-  - **State file** `~/Library/Application Support/WorkTrackerTracker/project-state.json`,
-    written atomically on every change of choice, list or default:
-    `{ "version": 1, "choice": …, "resolvedProjectId": …, "workType": …,
+  - **State file** `~/Library/Application Support/WorkTracker/project-state.json`
+    (next to `config.json`), written atomically on every change of choice,
+    list or default and removed on quit:
+    `{ "version": 1, "pid": …, "choice": "default"|"none"|<id>,
+    "resolvedProjectId": …, "workType": "work"|"leisure"|"server",
     "projects": [ { id, name, color, isDefault } ], "updatedAt": … }`. It
-    holds no key and no activity data.
+    holds no key and no activity data. The plugin treats a missing file or
+    a dead `pid` as "tracker not running".
   - **URL scheme** `worktracker://project?choice=default|none|<uuid>` (and
     `…?choice=leisure` for the optional leisure entry), registered in the
     app's `Info.plist`. The tracker applies it exactly like a menu click, so

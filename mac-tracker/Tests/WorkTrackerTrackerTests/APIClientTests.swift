@@ -128,6 +128,46 @@ final class APIClientTests: XCTestCase {
         XCTAssertEqual(supportReports, [true, false], "a pre-v1.35 server omits acceptsAiTools")
     }
 
+    func test_postEvents_sendsTheProjectChoice_andReportsSupportAndTheDefault() async throws {
+        let p1 = "11111111-1111-4111-8111-111111111111"
+        StubURLProtocol.responses = [
+            (201, #"{"trackingMode":"auto","acceptsProject":true,"defaultProjectId":"AAAAAAAA-AAAA-4AAA-8AAA-AAAAAAAAAAAA"}"#),
+            (201, #"{"trackingMode":"auto","acceptsProject":true,"defaultProjectId":null}"#),
+            (201, #"{"trackingMode":"auto"}"#),
+            (201, #"{"trackingMode":"auto","acceptsProject":true,"defaultProjectId":null}"#),
+        ]
+        var supportReports: [Bool] = []
+        var defaults: [String?] = []
+        client.onProjectSupportReported = { supportReports.append($0) }
+        client.onDefaultProjectReported = { defaults.append($0) }
+
+        try await client.postEvents([Date()], workType: .work, aiTools: [nil], project: .project(p1), serverBaseURL: "https://example.test", apiKey: "k")
+        try await client.postEvents([Date()], workType: .work, aiTools: [nil], project: .none, serverBaseURL: "https://example.test", apiKey: "k")
+        try await client.postEvents([Date()], workType: .work, aiTools: [nil], project: .none, serverBaseURL: "https://example.test", apiKey: "k")
+        try await client.postEvents([Date()], workType: .work, aiTools: [nil], serverBaseURL: "https://example.test", apiKey: "k")
+
+        let first = try XCTUnwrap(JSONSerialization.jsonObject(with: StubURLProtocol.bodies[0]) as? [String: Any])
+        XCTAssertEqual(first["project"] as? [String: String], ["mode": "project", "id": p1])
+        let second = try XCTUnwrap(JSONSerialization.jsonObject(with: StubURLProtocol.bodies[1]) as? [String: Any])
+        XCTAssertEqual(second["project"] as? [String: String], ["mode": "none"])
+        let last = try XCTUnwrap(JSONSerialization.jsonObject(with: StubURLProtocol.bodies[3]) as? [String: Any])
+        XCTAssertNil(last["project"], "following the default is omitted")
+        XCTAssertEqual(supportReports, [true, true, false], "a pre-v1.50 server omits acceptsProject")
+        XCTAssertEqual(defaults, ["aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa", nil, nil], "only servers that know projects report a default")
+    }
+
+    func test_getProjects_readsTheListWithTheDeviceKey() async throws {
+        StubURLProtocol.responses = [(200, ##"{"projects":[{"id":"11111111-1111-4111-8111-111111111111","name":"Acme","color":"#2bb3a3"}],"defaultProjectId":"11111111-1111-4111-8111-111111111111"}"##)]
+
+        let list = try await client.getProjects(serverBaseURL: "https://example.test", apiKey: "secret")
+
+        XCTAssertEqual(list.projects.map(\.name), ["Acme"])
+        XCTAssertEqual(list.defaultProject?.name, "Acme")
+        let request = try XCTUnwrap(StubURLProtocol.requests.first)
+        XCTAssertEqual(request.url?.absoluteString, "https://example.test/api/tracker/projects")
+        XCTAssertEqual(request.value(forHTTPHeaderField: "Authorization"), "Bearer secret")
+    }
+
     func test_getAIConfig_readsTheListWithTheDeviceKey() async throws {
         StubURLProtocol.responses = [(200, """
         {"enabled":true,"apps":[{"name":"Cursor AI","bundleIds":["com.todesktop.230313mzl4w4u92"]}],\

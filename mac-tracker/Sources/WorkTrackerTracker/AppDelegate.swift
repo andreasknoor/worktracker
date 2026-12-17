@@ -35,6 +35,18 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     /// Same for a batch carrying AI tools without `acceptsAiTools` (pre-v1.35).
     private var serverIgnoresAiTools = false
 
+    /// The project list and default (cached in projects.json), when it was
+    /// last fetched, and whether a server dropped a project choice (pre-v1.50).
+    private let projectListFileURL = ProjectListStore.defaultFileURL()
+    private let projectStateFileURL = ProjectStateFile.defaultFileURL()
+    private var projectList: ProjectList = .empty
+    private var projectListFetchedAt: Date?
+    private var serverIgnoresProject = false
+    /// Shown once a pinned project left the list (archived or deleted).
+    private var projectNotice: String?
+    /// The state file's content as last written (without its time stamp).
+    private var lastWrittenProjectState: ProjectStateFile?
+
     func applicationDidFinishLaunching(_ notification: Notification) {
         // A second instance would race the first on queue.json and show a
         // duplicate menu-bar icon (the Windows tracker uses a named mutex).
@@ -49,6 +61,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         config = ConfigStore.load(from: configFileURL)
         activityQueue = ActivityQueue(storageURL: queueFileURL)
         aiTracker = AIToolTracker(config: AIConfigStore.load(from: aiConfigFileURL))
+        projectList = ProjectListStore.load(from: projectListFileURL)
 
         statusBarController = StatusBarController(initialConfig: config)
         statusBarController.onSettingsSaved = { [weak self] newConfig in
@@ -57,10 +70,15 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             var merged = newConfig
             merged.workTypeSetting = self.config.workTypeSetting
             merged.detectCalls = self.config.detectCalls
+            merged.projectChoice = self.config.projectChoice
             self.applyConfig(merged)
         }
-        statusBarController.onWorkTypeSettingSelected = { [weak self] setting in
-            self?.selectWorkTypeSetting(setting)
+        statusBarController.onTrackingSelected = { [weak self] selection in
+            self?.selectTracking(selection)
+        }
+        statusBarController.onMenuWillOpen = { [weak self] in
+            guard let self, Date().timeIntervalSince(self.projectListFetchedAt ?? .distantPast) > 60 else { return }
+            self.refreshProjects()
         }
         statusBarController.onManualMeetingStarted = { [weak self] minutes in self?.startManualMeeting(minutes: minutes) }
         statusBarController.onManualMeetingEnded = { [weak self] in self?.endManualMeeting() }
@@ -71,6 +89,15 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         let controller = trackingMode
         apiClient.onTrackingModeReported = { mode in
             controller.report(mode)
+        }
+        apiClient.onDefaultProjectReported = { [weak self] defaultProjectId in
+            DispatchQueue.main.async { self?.defaultProjectReported(defaultProjectId) }
+        }
+        apiClient.onProjectSupportReported = { [weak self] supported in
+            DispatchQueue.main.async {
+                self?.serverIgnoresProject = !supported
+                self?.refreshTrackingModeMenu()
+            }
         }
         apiClient.onWorkTypeSupportReported = { [weak self] supported in
             DispatchQueue.main.async { self?.serverIgnoresWorkType = !supported }
@@ -110,6 +137,21 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     func applicationWillTerminate(_ notification: Notification) {
         recordManualMeeting()
         activityQueue?.persistNow()
+        // No state file means "tracker not running" to the Stream Deck plugin.
+        if instanceLockFileDescriptor >= 0 { try? FileManager.default.removeItem(at: projectStateFileURL) }
+    }
+
+    /// `worktracker://project?choice=default|none|leisure|<id>` (the Stream
+    /// Deck switch key): applied exactly like a menu click. Anything else,
+    /// including ids not on the list, is ignored.
+    func application(_ application: NSApplication, open urls: [URL]) {
+        for url in urls {
+            switch ProjectTracking.selection(fromURL: url, list: projectList) {
+            case .selection(let selection)?: selectTracking(selection)
+            case .settings(let workType, let choice)?: applyTrackingSettings(workType, choice)
+            case nil: continue
+            }
+        }
     }
 
     private func applyConfig(_ newConfig: TrackerConfig) {
@@ -124,6 +166,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         trackingMode.reset()
         serverIgnoresWorkType = false
         serverIgnoresAiTools = false
+        serverIgnoresProject = false
         refreshTrackingModeMenu()
         refreshAIMenu()
         refreshMeetingMenu(callActive: false)
@@ -168,8 +211,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         // The AI tool list lives on the server: fetch it now and then hourly,
         // keeping the last copy while the server can't be reached.
         refreshAIConfig()
+        refreshProjects()
         let aiTimer = Timer(timeInterval: TrackerConstants.aiConfigRefreshIntervalSeconds, repeats: true) { [weak self] _ in
             self?.refreshAIConfig()
+            self?.refreshProjects()
         }
         RunLoop.main.add(aiTimer, forMode: .common)
         aiConfigTimer = aiTimer
@@ -215,7 +260,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         // Read the frontmost app (and the Claude Code heartbeat) at capture
         // time: the event may sit in the queue for days before it's sent.
         lastAITool = aiTracker.currentTool()
-        activityQueue.enqueue(Date(), workType: config.workTypeSetting.stampedWorkType, aiTool: lastAITool)
+        activityQueue.enqueue(Date(), workType: config.workTypeSetting.stampedWorkType, aiTool: lastAITool, project: stampedProject)
         refreshAIMenu()
         statusBarController.update(
             isActive: true, pendingCount: activityQueue.pendingCount,
@@ -252,7 +297,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private func enqueueMeetingTimestamps(_ timestamps: [Date]) {
         guard !timestamps.isEmpty else { return }
         for timestamp in timestamps {
-            activityQueue.enqueue(timestamp, workType: config.workTypeSetting.stampedWorkType, aiTool: nil)
+            activityQueue.enqueue(timestamp, workType: config.workTypeSetting.stampedWorkType, aiTool: nil, project: stampedProject)
         }
         statusBarController.update(
             isActive: true, pendingCount: activityQueue.pendingCount,
@@ -304,12 +349,65 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         }
     }
 
+    private var stampedProject: ProjectChoice {
+        ProjectTracking.stampedChoice(workType: config.workTypeSetting, choice: config.projectChoice)
+    }
+
+    private func selectTracking(_ selection: TrackingSelection) {
+        let (workType, choice) = ProjectTracking.apply(selection, list: projectList)
+        applyTrackingSettings(workType, choice)
+    }
+
     /// Purely local and instant: events captured from now on are stamped
     /// with the new setting, nothing already queued changes.
-    private func selectWorkTypeSetting(_ setting: WorkTypeSetting) {
+    private func applyTrackingSettings(_ workType: WorkTypeSetting, _ choice: ProjectChoice) {
         recordManualMeeting() // time up to now keeps the old setting
-        config.workTypeSetting = setting
+        config.workTypeSetting = workType
+        config.projectChoice = choice
+        projectNotice = nil
         try? ConfigStore.save(config, to: configFileURL)
+        refreshTrackingModeMenu()
+    }
+
+    /// The list and default live on the server: fetched at launch, hourly,
+    /// and when the menu opens with a copy older than a minute. Offline, the
+    /// cached copy stays in use.
+    private func refreshProjects() {
+        guard config.isConfigured else { return }
+        let client = apiClient
+        let serverBaseURL = config.serverBaseURL
+        let apiKey = config.apiKey
+        Task {
+            guard let fetched = try? await client.getProjects(serverBaseURL: serverBaseURL, apiKey: apiKey) else { return }
+            await MainActor.run { self.projectListFetched(fetched) }
+        }
+    }
+
+    private func projectListFetched(_ fetched: ProjectList) {
+        projectListFetchedAt = Date()
+        let previous = projectList
+        if fetched != projectList {
+            projectList = fetched
+            try? ProjectListStore.save(fetched, to: projectListFileURL)
+        }
+        if case .project(let id) = config.projectChoice, let fallback = ProjectTracking.reconcile(choice: config.projectChoice, list: fetched) {
+            recordManualMeeting()
+            config.projectChoice = fallback
+            try? ConfigStore.save(config, to: configFileURL)
+            let name = previous.project(withId: id).map { "\"\($0.name)\"" } ?? "The pinned project"
+            projectNotice = "\(name) is no longer listed; following the default"
+        }
+        refreshTrackingModeMenu()
+    }
+
+    /// Every accepted batch reports the current default; a change made in
+    /// the dashboard shows without polling. An unknown id means the list is
+    /// stale too.
+    private func defaultProjectReported(_ defaultProjectId: String?) {
+        guard defaultProjectId != projectList.defaultProjectId else { return }
+        projectList.defaultProjectId = defaultProjectId
+        try? ProjectListStore.save(projectList, to: projectListFileURL)
+        if let defaultProjectId, projectList.project(withId: defaultProjectId) == nil { refreshProjects() }
         refreshTrackingModeMenu()
     }
 
@@ -401,10 +499,36 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     }
 
     private func refreshTrackingModeMenu() {
-        statusBarController.updateTrackingMode(
-            config.workTypeSetting,
-            serverMode: trackingMode.currentMode,
-            serverIgnoresWorkType: serverIgnoresWorkType && config.workTypeSetting != .server
+        let workType = config.workTypeSetting
+        let choice = config.projectChoice
+        let serverMode = trackingMode.currentMode
+        var warning: String?
+        if serverIgnoresWorkType && workType != .server {
+            warning = "Server ignores the tracking mode (update the server)"
+        } else if serverIgnoresProject && stampedProject != .followDefault {
+            warning = "Server ignores the project (update the server)"
+        }
+        statusBarController.updateTracking(
+            entries: ProjectTracking.menuEntries(workType: workType, choice: choice, list: projectList, serverMode: serverMode),
+            summary: ProjectTracking.summary(workType: workType, choice: choice, list: projectList, serverMode: serverMode),
+            menuBarLabel: ProjectTracking.menuBarLabel(workType: workType, choice: choice, list: projectList),
+            warning: warning,
+            notice: projectNotice
         )
+        writeProjectState()
+    }
+
+    /// For the Stream Deck plugin; rewritten only when something in it changed.
+    private func writeProjectState() {
+        var state = ProjectStateFile(
+            workType: config.workTypeSetting, choice: config.projectChoice, list: projectList,
+            pid: ProcessInfo.processInfo.processIdentifier, now: Date()
+        )
+        let updatedAt = state.updatedAt
+        state.updatedAt = ""
+        guard state != lastWrittenProjectState else { return }
+        lastWrittenProjectState = state
+        state.updatedAt = updatedAt
+        try? state.write(to: projectStateFileURL)
     }
 }

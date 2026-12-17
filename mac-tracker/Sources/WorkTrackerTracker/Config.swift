@@ -13,6 +13,9 @@ struct TrackerConfig: Codable, Equatable {
     var workTypeSetting: WorkTypeSetting = .server
     /// Whether Teams calls count as activity; also chosen in the menu.
     var detectCalls = true
+    /// Which project work time goes to, chosen in the menu together with
+    /// `workTypeSetting` (see `ProjectTracking.apply`). Kept across restarts.
+    var projectChoice: ProjectChoice = .followDefault
 
     static let empty = TrackerConfig(serverBaseURL: "", apiKey: "", pollIntervalSeconds: 30)
 
@@ -31,7 +34,7 @@ struct TrackerConfig: Codable, Equatable {
 
 extension TrackerConfig {
     private enum CodingKeys: String, CodingKey {
-        case serverBaseURL, apiKey, pollIntervalSeconds, workTypeSetting, detectCalls
+        case serverBaseURL, apiKey, pollIntervalSeconds, workTypeSetting, detectCalls, projectChoice
     }
 
     /// Hand-written so a config file without `workTypeSetting` (written
@@ -45,6 +48,17 @@ extension TrackerConfig {
         pollIntervalSeconds = try container.decode(Int.self, forKey: .pollIntervalSeconds)
         workTypeSetting = (try? container.decodeIfPresent(WorkTypeSetting.self, forKey: .workTypeSetting)) ?? .server
         detectCalls = (try? container.decodeIfPresent(Bool.self, forKey: .detectCalls)) ?? true
+        projectChoice = ProjectChoice(storedValue: try? container.decodeIfPresent(String.self, forKey: .projectChoice))
+    }
+
+    func encode(to encoder: Encoder) throws {
+        var container = encoder.container(keyedBy: CodingKeys.self)
+        try container.encode(serverBaseURL, forKey: .serverBaseURL)
+        try container.encode(apiKey, forKey: .apiKey)
+        try container.encode(pollIntervalSeconds, forKey: .pollIntervalSeconds)
+        try container.encode(workTypeSetting, forKey: .workTypeSetting)
+        try container.encode(detectCalls, forKey: .detectCalls)
+        try container.encode(projectChoice.storedValue, forKey: .projectChoice)
     }
 }
 

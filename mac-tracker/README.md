@@ -56,6 +56,28 @@ instant, works offline (each queued event carries the setting it was
 captured under), survives restarts, and never changes time already tracked.
 The dashboard's mode only applies while this is on "As defined on server".
 
+**Projects** (v1.52; plan: `docs/PLAN_PROJECT_TRACKING.md`): once projects
+exist in the dashboard, the same submenu lists them in place of **Work**:
+each project (the default one marked "(default)"), **No project**, then
+Leisure and As defined on server. Picking the default project *follows* the
+default, so a later change in the dashboard is followed without a click; any
+other project is pinned. Over five projects move into a nested submenu. The
+active project's short name sits next to the menu-bar icon. Like the work
+type, the choice is stamped on each event at capture time, so it works
+offline and is never retroactive. The list is cached in `projects.json`
+(never in `config.json`), fetched at launch, hourly and when the menu opens
+with a copy over a minute old; the default also arrives with every accepted
+batch. A pinned project that gets archived or deleted falls back to the
+default, with a one-line notice in the menu.
+
+For the Stream Deck switch key the tracker also offers **local control**:
+`project-state.json` (next to `config.json`, written on every change,
+removed on quit; holds the choice, the resolved project, the work type, the
+list and the tracker's pid, never a key or activity data), and the URL scheme
+`worktracker://project?choice=default|none|leisure|<project id>`, applied
+exactly like a menu click (ids not on the list are ignored). Try it with
+`open "worktracker://project?choice=none"`.
+
 **Open Dashboard** (v1.42) opens the configured server URL in the default browser.
 
 **Meetings** (v1.41): talking produces no keyboard or mouse input, so two
@@ -141,6 +163,7 @@ Configuration and the pending-events queue are stored at
 - `MeetingDetection.swift` — microphone-use source, the call rule and the announced in-person meeting.
 - `ActivityQueue.swift` — persisted queue of not-yet-sent timestamps (each with its work type and AI tool); survives quits and network blips.
 - `APIClient.swift` — `POST /api/events`, batched, Bearer-authenticated, with the batch's work type and per-event AI tools; `GET /api/tracker/mode`; `GET /api/tracker/ai-config`.
+- `ProjectTracking.swift` — project choice, the cached list (`projects.json`), the pure menu/stamping rules (`ProjectTracking`), the `worktracker://` URL parser and the Stream Deck state file.
 - `TrackingMode.swift` — the work type setting, the server's tracking-mode values and `TrackingModeController` (mirrors the server mode for the menu: startup read, server-reported updates).
 - `StatusBarController.swift` / `AppDelegate.swift` / `main.swift` — the menu-bar UI shell wiring the above together.
 

@@ -6,9 +6,10 @@ import Foundation
 /// entries the server has actually accepted are ever removed.
 ///
 /// Each entry carries the work type selected in the menu when it was
-/// captured (nil: "as defined on the server") and the AI tool the user was
-/// working in (nil: none), since it may be sent much later. A request only
-/// ever carries one work type, so a chunk ends where the work type changes;
+/// captured (nil: "as defined on the server"), the project choice and the AI
+/// tool the user was working in (nil: none), since it may be sent much later.
+/// A request only ever carries one work type and one project choice, so a
+/// chunk ends where either changes;
 /// the AI tool travels per event, in a list parallel to the timestamps.
 ///
 /// Behavior during a sustained server outage (kept in sync with the Windows
@@ -56,12 +57,13 @@ final class ActivityQueue {
     /// acceptable trade-off for activity timestamps.
     static let defaultPersistDebounceIntervalSeconds: TimeInterval = 5
 
-    /// One captured activity timestamp, the work type it was captured under
-    /// and the AI tool it was captured in.
+    /// One captured activity timestamp, the work type it was captured under,
+    /// the AI tool it was captured in and the project choice in effect.
     struct Entry: Equatable {
         let date: Date
         let workType: WorkType?
         let aiTool: String?
+        var project: ProjectChoice = .followDefault
     }
 
     private var pending: [Entry]
@@ -137,9 +139,9 @@ final class ActivityQueue {
     /// success (or since the queue was created). Exposed for tests.
     var currentConsecutiveFailureCount: Int { lock.withLock { consecutiveFailureCount } }
 
-    func enqueue(_ date: Date, workType: WorkType? = nil, aiTool: String? = nil) {
+    func enqueue(_ date: Date, workType: WorkType? = nil, aiTool: String? = nil, project: ProjectChoice = .followDefault) {
         lock.withLock {
-            pending.append(Entry(date: date, workType: workType, aiTool: aiTool))
+            pending.append(Entry(date: date, workType: workType, aiTool: aiTool, project: project))
             if pending.count > maxPendingCount {
                 let overflow = pending.count - maxPendingCount
                 pending.removeFirst(overflow)
@@ -162,7 +164,7 @@ final class ActivityQueue {
         while let chunk = nextChunk() {
             do {
                 try await client.postEvents(
-                    chunk.timestamps, workType: chunk.workType, aiTools: chunk.aiTools,
+                    chunk.timestamps, workType: chunk.workType, aiTools: chunk.aiTools, project: chunk.project,
                     serverBaseURL: serverBaseURL, apiKey: apiKey
                 )
                 completeChunk(endSequence: chunk.endSequence, rejected: false)
@@ -187,12 +189,15 @@ final class ActivityQueue {
         }
     }
 
-    /// The longest prefix of at most `chunkSize` entries that share one work type.
-    private func nextChunk() -> (timestamps: [Date], workType: WorkType?, aiTools: [String?], endSequence: Int)? {
+    /// The longest prefix of at most `chunkSize` entries that share one work
+    /// type and one project choice.
+    private func nextChunk() -> (
+        timestamps: [Date], workType: WorkType?, aiTools: [String?], project: ProjectChoice, endSequence: Int
+    )? {
         lock.withLock {
             guard let first = pending.first else { return nil }
-            let chunk = pending.prefix(chunkSize).prefix { $0.workType == first.workType }
-            return (chunk.map(\.date), first.workType, chunk.map(\.aiTool), headSequence + chunk.count)
+            let chunk = pending.prefix(chunkSize).prefix { $0.workType == first.workType && $0.project == first.project }
+            return (chunk.map(\.date), first.workType, chunk.map(\.aiTool), first.project, headSequence + chunk.count)
         }
     }
 
@@ -272,6 +277,7 @@ final class ActivityQueue {
             pending: pending.map { dateFormatter.string(from: $0.date) },
             workTypes: pending.map(\.workType),
             aiTools: pending.map(\.aiTool),
+            projects: pending.contains { $0.project != .followDefault } ? pending.map(\.project.storedValue) : nil,
             lastSuccessfulSyncAt: lastSuccessfulSyncAt.map { dateFormatter.string(from: $0) }
         )
         do {
@@ -297,10 +303,14 @@ final class ActivityQueue {
     ///
     /// `aiTools` is parallel to `pending` as well. Files written before it
     /// existed (v1.36) lack it, and their entries load as nil, i.e. no tool.
+    ///
+    /// `projects` too (v1.52), omitted while every entry follows the default;
+    /// a missing array loads as "follow the default", right for old entries.
     private struct PersistedState: Codable {
         var pending: [String]
         var workTypes: [WorkType?]?
         var aiTools: [String?]?
+        var projects: [String]?
         var lastSuccessfulSyncAt: String?
     }
 
@@ -314,8 +324,13 @@ final class ActivityQueue {
             let aiTools = state.aiTools?.count == state.pending.count
                 ? state.aiTools!
                 : Array(repeating: nil, count: state.pending.count)
-            let pending = zip(state.pending, zip(workTypes, aiTools)).compactMap { raw, stamps in
-                formatter.date(from: raw).map { Entry(date: $0, workType: stamps.0, aiTool: stamps.1) }
+            let projects = state.projects?.count == state.pending.count
+                ? state.projects!.map { ProjectChoice(storedValue: $0) }
+                : Array(repeating: ProjectChoice.followDefault, count: state.pending.count)
+            let pending = zip(zip(state.pending, projects), zip(workTypes, aiTools)).compactMap { first, stamps in
+                formatter.date(from: first.0).map {
+                    Entry(date: $0, workType: stamps.0, aiTool: stamps.1, project: first.1)
+                }
             }
             let lastSync = state.lastSuccessfulSyncAt.flatMap { formatter.date(from: $0) }
             return (pending, lastSync)

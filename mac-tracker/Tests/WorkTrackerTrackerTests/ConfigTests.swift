@@ -67,6 +67,20 @@ final class ConfigTests: XCTestCase {
         XCTAssertEqual(loaded.workTypeSetting, .server)
     }
 
+    func test_projectChoice_defaultsToFollowingTheDefault_roundTrips_andToleratesGarbage() throws {
+        var saved = TrackerConfig(serverBaseURL: "https://x.example", apiKey: "wtk_live_x", pollIntervalSeconds: 30)
+        XCTAssertEqual(saved.projectChoice, .followDefault)
+        saved.projectChoice = .project("11111111-1111-4111-8111-111111111111")
+        try ConfigStore.save(saved, to: tempURL)
+        XCTAssertEqual(ConfigStore.load(from: tempURL), saved)
+
+        let json = #"{"serverBaseURL":"https://x.example","apiKey":"wtk_live_x","pollIntervalSeconds":30,"projectChoice":42}"#
+        try Data(json.utf8).write(to: tempURL)
+        let loaded = ConfigStore.load(from: tempURL)
+        XCTAssertEqual(loaded.apiKey, "wtk_live_x", "a bad project choice never costs the API key")
+        XCTAssertEqual(loaded.projectChoice, .followDefault)
+    }
+
     func test_dashboardURL_isTheServerURL_onlyIfItIsAWebAddress() {
         func url(_ server: String) -> String? {
             TrackerConfig(serverBaseURL: server, apiKey: "", pollIntervalSeconds: 30).dashboardURL?.absoluteString

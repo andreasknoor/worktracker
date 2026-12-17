@@ -9,13 +9,16 @@ private final class FakeEventsAPIClient: EventsAPIClient {
     private(set) var receivedBatches: [[Date]] = []
     private(set) var receivedWorkTypes: [WorkType?] = []
     private(set) var receivedAiTools: [[String?]] = []
+    private(set) var receivedProjects: [ProjectChoice] = []
 
     func postEvents(
-        _ timestamps: [Date], workType: WorkType?, aiTools: [String?], serverBaseURL: String, apiKey: String
+        _ timestamps: [Date], workType: WorkType?, aiTools: [String?], project: ProjectChoice,
+        serverBaseURL: String, apiKey: String
     ) async throws {
         receivedBatches.append(timestamps)
         receivedWorkTypes.append(workType)
         receivedAiTools.append(aiTools)
+        receivedProjects.append(project)
         onPost?()
         if shouldFail {
             throw failure
@@ -397,6 +400,47 @@ final class ActivityQueueTests: XCTestCase {
 
         XCTAssertEqual(queue.pendingEntries.map(\.workType), [nil, .work], "the work types still load")
         XCTAssertEqual(queue.pendingEntries.map(\.aiTool), [nil, nil])
+    }
+
+    // MARK: - Projects
+
+    private let p1 = "11111111-1111-4111-8111-111111111111"
+
+    func test_flush_splitsChunksWhereTheProjectChoiceChanges() async {
+        let queue = ActivityQueue(storageURL: tempURL, persistDebounceInterval: 0)
+        queue.enqueue(Date(timeIntervalSince1970: 1), workType: .work)
+        queue.enqueue(Date(timeIntervalSince1970: 2), workType: .work, project: .project(p1))
+        queue.enqueue(Date(timeIntervalSince1970: 3), workType: .work, project: .project(p1))
+        queue.enqueue(Date(timeIntervalSince1970: 4), workType: .work, project: .none)
+        let client = FakeEventsAPIClient()
+
+        await queue.flush(client: client, serverBaseURL: "https://example.vercel.app", apiKey: "k")
+
+        XCTAssertEqual(client.receivedBatches.map(\.count), [1, 2, 1])
+        XCTAssertEqual(client.receivedProjects, [.followDefault, .project(p1), .none])
+        XCTAssertEqual(queue.pendingCount, 0)
+    }
+
+    func test_projectChoices_surviveRestart() {
+        let first = ActivityQueue(storageURL: tempURL, persistDebounceInterval: 0)
+        first.enqueue(Date(timeIntervalSince1970: 1))
+        first.enqueue(Date(timeIntervalSince1970: 2), workType: .work, aiTool: "Claude", project: .project(p1))
+        first.enqueue(Date(timeIntervalSince1970: 3), workType: .work, project: .none)
+
+        let second = ActivityQueue(storageURL: tempURL)
+        XCTAssertEqual(second.pendingEntries.map(\.project), [.followDefault, .project(p1), .none])
+        XCTAssertEqual(second.pendingEntries.map(\.aiTool), [nil, "Claude", nil])
+    }
+
+    func test_loadsAQueueFileWrittenBeforeProjectsExisted_asFollowingTheDefault() throws {
+        try FileManager.default.createDirectory(at: tempURL.deletingLastPathComponent(), withIntermediateDirectories: true)
+        let json = #"{"pending":["2026-10-01T10:00:00.000Z"],"workTypes":["work"],"aiTools":[null],"lastSuccessfulSyncAt":null}"#
+        try Data(json.utf8).write(to: tempURL)
+
+        let queue = ActivityQueue(storageURL: tempURL)
+
+        XCTAssertEqual(queue.pendingEntries.map(\.project), [.followDefault])
+        XCTAssertEqual(queue.pendingEntries.map(\.workType), [.work])
     }
 
     // MARK: - Outage resilience

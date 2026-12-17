@@ -16,6 +16,18 @@
 	<string>1</string>
 	<key>LSMinimumSystemVersion</key>
 	<string>13.0</string>
+	<!-- worktracker://project?choice=… switches the project (Stream Deck switch key). -->
+	<key>CFBundleURLTypes</key>
+	<array>
+		<dict>
+			<key>CFBundleURLName</key>
+			<string>com.worktracker.tracker.project</string>
+			<key>CFBundleURLSchemes</key>
+			<array>
+				<string>worktracker</string>
+			</array>
+		</dict>
+	</array>
 	<!-- Menu-bar-only app: no Dock icon, no app-switcher entry. -->
 	<key>LSUIElement</key>
 	<true/>
