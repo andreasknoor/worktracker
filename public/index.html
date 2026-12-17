@@ -16,11 +16,8 @@
       <div class="subtitle">Activity from all your registered devices, combined into one timeline.</div>
     </div>
     <div class="header-actions">
-      <select id="deviceFilter" class="device-filter-select" title="Filter by device" aria-label="Filter by device">
+      <select id="deviceFilter" class="device-filter-select" title="Device (applies to the whole page)" aria-label="Device (applies to the whole page)">
         <option value="">All devices</option>
-      </select>
-      <select id="projectFilter" class="device-filter-select" title="Filter by project" aria-label="Filter by project" hidden>
-        <option value="">All projects</option>
       </select>
       <button class="icon-btn" id="themeToggle" title="Toggle dark mode" aria-label="Toggle dark mode">
         <svg id="themeIcon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"></svg>
@@ -55,6 +52,7 @@
     <div id="deviceHealthBannerList" class="device-health-banner-list"></div>
   </div>
 
+  <div class="top-row">
   <div class="live-ring-bar" id="liveBar" data-active="false">
     <div class="live-ring-wrap">
       <svg class="live-ring" viewBox="0 0 180 180">
@@ -78,100 +76,78 @@
     </div>
   </div>
 
-  <div class="filter-row" role="group" aria-label="Date range">
-    <button class="filter-chip" data-range="1" aria-pressed="false">
-      <svg class="check" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="2"><path d="M3 8l3.5 3.5L13 5"></path></svg>
-      Today
-    </button>
-    <button class="filter-chip" data-range="this-week" aria-pressed="false">
-      <svg class="check" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="2"><path d="M3 8l3.5 3.5L13 5"></path></svg>
-      This week
-    </button>
-    <button class="filter-chip" data-range="last-week" aria-pressed="false">
-      <svg class="check" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="2"><path d="M3 8l3.5 3.5L13 5"></path></svg>
-      Last week
-    </button>
-    <button class="filter-chip" data-range="7" aria-pressed="true">
-      <svg class="check" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="2"><path d="M3 8l3.5 3.5L13 5"></path></svg>
-      Last 7 days
-    </button>
-    <button class="filter-chip" data-range="30" aria-pressed="false">
-      <svg class="check" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="2"><path d="M3 8l3.5 3.5L13 5"></path></svg>
-      Last 30 days
-    </button>
-    <button class="filter-chip" data-range="90" aria-pressed="false">
-      <svg class="check" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="2"><path d="M3 8l3.5 3.5L13 5"></path></svg>
-      Last 90 days
-    </button>
-    <button class="filter-chip" data-range="all" aria-pressed="false">
-      <svg class="check" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="2"><path d="M3 8l3.5 3.5L13 5"></path></svg>
-      All time
-    </button>
-    <div class="segmented" role="group" aria-label="Day type" id="dayTypeGroup" style="margin-left: 8px;">
-      <button class="segmented-btn" data-day-type="all" aria-pressed="true">All days</button>
-      <button class="segmented-btn" data-day-type="weekday" aria-pressed="false">Weekdays</button>
-      <button class="segmented-btn" data-day-type="weekend" aria-pressed="false">Weekend</button>
-    </div>
+    <aside class="week-card" aria-labelledby="weekCardH" data-collapsible="week">
+      <div class="week-card-head">
+        <div class="titles">
+          <h2 id="weekCardH">This week</h2>
+          <div class="caption" id="targetCaption"></div>
+        </div>
+      </div>
+      <div class="week-rows" id="targetStatGrid"></div>
+      <div class="week-bar" id="targetProgressHtml"></div>
+      <svg id="targetProgressSvg" hidden></svg>
+    </aside>
   </div>
 
-  <div class="filter-row" role="group" aria-label="Work type">
-    <div class="segmented" role="group" aria-label="Work type" id="workTypeGroup">
-      <button class="segmented-btn" data-work-type="all" aria-pressed="true">All</button>
-      <button class="segmented-btn" data-work-type="work" aria-pressed="false">Work time</button>
-      <button class="segmented-btn" data-work-type="leisure" aria-pressed="false">Leisure time</button>
-    </div>
-    <label class="checkbox-label" id="aiOverlayLabel">
-      <input type="checkbox" id="aiOverlayToggle" role="switch">
-      AI overlay
-    </label>
-    <label class="checkbox-label" id="aiOnlyLabel">
-      <input type="checkbox" id="aiOnlyToggle" role="switch">
-      AI time only
-    </label>
-  </div>
-
-  <!-- Card order and grouping below follow the filters' actual reach, not
-       just usage habit: "Selected range" and "History" both fully obey every
-       filter chip above and sit closest to them; "This week's shape" only
-       partly does (its own Week/Month nav overrides the date range); "Always
-       current" ignores the filter row entirely bar the device picker, and is
-       deliberately kept high (not pushed to the very bottom) since it's what
-       you'd check first regardless of any filter. Every card also carries an
-       explicit .scope-badge, since position alone can't distinguish "partial"
-       from "none" — see docs/IMPLEMENTATION_NOTES.md D7. -->
-
-  <div class="section-label">Selected range</div>
-
-  <div class="stat-grid-header">
-    <span class="scope-badge tier-full">
-      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><path d="M4 4h16M7 4v16M17 4v16"></path></svg>
-      Uses filters above
-    </span>
-  </div>
-  <div class="stat-grid" id="statGrid"></div>
-
-  <div class="card tier-full" id="aiToolsCard">
-    <div class="card-header">
-      <div class="titles">
-        <h2>AI time by tool</h2>
-        <div class="caption" id="aiToolsCaption"></div>
+  <div class="fbar" role="group" aria-label="What the numbers below show">
+    <div class="fbar-period">
+      <div class="segmented" role="group" aria-label="Period length" id="unitGroup">
+        <button class="segmented-btn" data-unit="day" aria-pressed="false">Day</button>
+        <button class="segmented-btn" data-unit="week" aria-pressed="true">Week</button>
+        <button class="segmented-btn" data-unit="month" aria-pressed="false">Month</button>
+      </div>
+      <div class="fbar-stepper">
+        <button class="nav-btn" id="stepPrev" aria-label="Previous period">
+          <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M15 18l-6-6 6-6"></path></svg>
+        </button>
+        <span class="fbar-label" id="periodLabel" aria-live="polite"></span>
+        <button class="nav-btn" id="stepNext" aria-label="Next period">
+          <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M9 18l6-6-6-6"></path></svg>
+        </button>
+        <button class="fbar-now" id="stepNow" hidden>Back to now</button>
       </div>
     </div>
-    <div id="aiToolsBody"></div>
+    <div class="fbar-right">
+      <div class="segmented" role="group" aria-label="Work type" id="workTypeGroup">
+        <button class="segmented-btn" data-work-type="work" aria-pressed="false">Work</button>
+        <button class="segmented-btn" data-work-type="leisure" aria-pressed="false">Leisure</button>
+        <button class="segmented-btn" data-work-type="all" aria-pressed="true">Both</button>
+      </div>
+      <div class="fpop-wrap">
+        <button class="fbar-more" id="moreBtn" aria-expanded="false" aria-controls="morePanel">
+          <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M4 6h16M7 12h10M10 18h4"></path></svg>
+          Filters<span class="fbar-count" id="moreCount" hidden></span>
+        </button>
+        <div class="fpop" id="morePanel" role="dialog" aria-label="More filters" hidden>
+          <label class="fpop-field" id="projectField"><span>Project</span>
+            <select id="projectFilter" class="device-filter-select"><option value="">All projects</option></select>
+          </label>
+          <div class="fpop-field"><span id="daysLbl">Days</span>
+            <div class="segmented" role="group" aria-labelledby="daysLbl" id="dayTypeGroup">
+              <button class="segmented-btn" data-day-type="all" aria-pressed="true">All days</button>
+              <button class="segmented-btn" data-day-type="weekday" aria-pressed="false">Weekdays</button>
+              <button class="segmented-btn" data-day-type="weekend" aria-pressed="false">Weekend</button>
+            </div>
+          </div>
+          <div class="fpop-field"><span>AI tools</span>
+            <label class="checkbox-label"><input type="checkbox" id="aiOverlayToggle" role="switch"> Show AI time in charts</label>
+            <label class="checkbox-label"><input type="checkbox" id="aiOnlyToggle" role="switch"> Count only AI time</label>
+          </div>
+          <div class="fpop-foot"><button class="fbar-link" id="resetAll">Reset all</button><button class="fbar-done" id="moreDone">Done</button></div>
+        </div>
+      </div>
+    </div>
+    <div class="fbar-chips" id="activeChips" hidden></div>
   </div>
 
-  <div class="section-label">This week's shape</div>
+  <div class="section-label" id="rangeSectionLabel">Selected period</div>
 
-  <div class="card tier-partial">
+  <div class="card" data-collapsible="overview">
     <div class="card-header">
       <div class="titles">
         <h2 id="periodTitle">Weekly overview</h2>
         <div class="caption" id="weeklyCaption">Hours worked per day</div>
         <div class="caption" id="weeklySummaryLine"></div>
-        <span class="scope-badge tier-partial">
-          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><path d="M4 4h16M7 4v16M17 4v16"></path></svg>
-          Day type &amp; work type only
-        </span>
       </div>
       <div class="card-controls">
         <div class="segmented" role="group" aria-label="Chart display mode" id="displayModeGroup">
@@ -186,21 +162,9 @@
           <input type="checkbox" id="comparePeriodToggle">
           Compare with previous period
         </label>
-        <div class="segmented" role="group" aria-label="Period view">
-          <button class="segmented-btn" data-period="week" aria-pressed="true">Week</button>
-          <button class="segmented-btn" data-period="month" aria-pressed="false">Month</button>
-        </div>
-        <button class="nav-btn" id="periodPrev" aria-label="Previous period">
-          <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M15 18l-6-6 6-6"></path></svg>
-        </button>
-        <span class="week-range" id="periodRange"></span>
-        <button class="nav-btn" id="periodNext" aria-label="Next period">
-          <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M9 18l6-6-6-6"></path></svg>
-        </button>
-        <button class="table-toggle" data-target="weekly" aria-label="View weekly overview as table">View as table</button>
+                <button class="table-toggle" data-target="weekly" aria-label="View weekly overview as table">View as table</button>
       </div>
     </div>
-    <div class="scope-line">Ignores the date-range chips above — navigated by its own <b>Week/Month</b> controls instead. The device picker applies.</div>
     <div class="legend" id="workTypeLegend" style="display:none"></div>
     <div class="legend" id="compareLegend" style="display:none"></div>
     <div class="chart-wrap" id="weeklyChartWrap" data-view="chart">
@@ -210,70 +174,25 @@
     </div>
   </div>
 
-  <div class="section-label">Always current</div>
+  <div class="stat-grid" id="statGrid"></div>
 
-  <div class="card tier-none">
+  <div class="card" id="aiToolsCard" data-collapsible="ai-tools">
     <div class="card-header">
       <div class="titles">
-        <h2>Weekly work target</h2>
-        <div class="caption" id="targetCaption">Hours worked</div>
-        <span class="scope-badge tier-none">
-          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><circle cx="12" cy="12" r="9"></circle><path d="M12 3v18M3 12h18" stroke-dasharray="2 3"></path></svg>
-          Always this week
-        </span>
+        <h2>AI time by tool</h2>
+        <div class="caption" id="aiToolsCaption"></div>
       </div>
     </div>
-    <div class="scope-line">Ignores every filter above except the device picker — always this calendar week's <b>work</b> time.</div>
-    <div class="stat-grid" id="targetStatGrid"></div>
-    <div class="chart-wrap">
-      <svg class="chart-svg" id="targetProgressSvg" viewBox="0 0 1040 56" preserveAspectRatio="xMidYMid meet"></svg>
-    </div>
-    <div class="card-header" style="margin-top: 4px;">
-      <div class="titles">
-        <h2 style="font-size: 13px;">Flex-time balance</h2>
-        <div class="caption" id="balanceCaption">Hours over or under target per week</div>
-      </div>
-    </div>
-    <div class="chart-wrap">
-      <svg class="chart-svg" id="balanceSvg" viewBox="0 0 1040 220" preserveAspectRatio="xMidYMid meet"></svg>
-    </div>
+    <div id="aiToolsBody"></div>
   </div>
 
-  <div class="card tier-none">
-    <div class="card-header">
-      <div class="titles">
-        <h2>Daily rhythm</h2>
-        <div class="caption" id="rhythmCaption">First to last activity, per day</div>
-        <span class="scope-badge tier-none">
-          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><circle cx="12" cy="12" r="9"></circle><path d="M12 3v18M3 12h18" stroke-dasharray="2 3"></path></svg>
-          Always last 7 days
-        </span>
-      </div>
-      <div class="card-controls">
-        <div class="segmented" role="group" aria-label="Rhythm work type" id="rhythmWorkTypeGroup">
-          <button class="segmented-btn" data-rhythm-work-type="work" aria-pressed="true">Work</button>
-          <button class="segmented-btn" data-rhythm-work-type="leisure" aria-pressed="false">Leisure</button>
-          <button class="segmented-btn" data-rhythm-work-type="all" aria-pressed="false">Both</button>
-        </div>
-      </div>
-    </div>
-    <div class="scope-line">Ignores every filter above except the device picker — always the last 7 active days matching its own <b>Work/Leisure/Both</b> control.</div>
-    <div class="chart-wrap">
-      <svg class="chart-svg" id="rhythmSvg" viewBox="0 0 1040 220" preserveAspectRatio="xMidYMid meet"></svg>
-    </div>
-  </div>
+  <div class="section-label">More</div>
 
-  <div class="section-label">History</div>
-
-  <div class="card tier-full">
+  <div class="card" data-collapsible="trend">
     <div class="card-header">
       <div class="titles">
         <h2>Daily hours trend</h2>
         <div class="caption" id="trendCaption"></div>
-        <span class="scope-badge tier-full">
-          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><path d="M4 4h16M7 4v16M17 4v16"></path></svg>
-          Uses filters above
-        </span>
       </div>
       <div class="card-controls">
         <button class="table-toggle" data-target="trend" aria-label="View daily hours trend as table">View as table</button>
@@ -285,15 +204,37 @@
     </div>
   </div>
 
-  <div class="card tier-full">
+  <div class="card" data-collapsible="balance">
+    <div class="card-header">
+      <div class="titles">
+        <h2>Flex-time balance</h2>
+        <div class="caption" id="balanceCaption">Hours over or under target per week</div>
+        <div class="caption">Not affected by the period or filters above</div>
+      </div>
+    </div>
+    <div class="chart-wrap">
+      <svg class="chart-svg" id="balanceSvg" viewBox="0 0 1040 220" preserveAspectRatio="xMidYMid meet"></svg>
+    </div>
+  </div>
+
+  <div class="card" data-collapsible="rhythm">
+    <div class="card-header">
+      <div class="titles">
+        <h2>Daily rhythm</h2>
+        <div class="caption" id="rhythmCaption">First to last work activity, per day</div>
+        <div class="caption">Not affected by the period or filters above</div>
+      </div>
+    </div>
+    <div class="chart-wrap">
+      <svg class="chart-svg" id="rhythmSvg" viewBox="0 0 1040 220" preserveAspectRatio="xMidYMid meet"></svg>
+    </div>
+  </div>
+
+  <div class="card" data-collapsible="log" data-collapsed-default="true">
     <div class="card-header">
       <div class="titles">
         <h2>Session log</h2>
-        <div class="caption" id="sessionCaption">Individual tracked sessions in the selected range</div>
-        <span class="scope-badge tier-full">
-          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><path d="M4 4h16M7 4v16M17 4v16"></path></svg>
-          Uses filters above
-        </span>
+        <div class="caption" id="sessionCaption">Individual tracked sessions in the selected period</div>
       </div>
     </div>
     <div class="data-table-wrap" style="display:block" id="sessionTableWrap"></div>

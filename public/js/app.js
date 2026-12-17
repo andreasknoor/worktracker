@@ -92,17 +92,12 @@
   const CORE_HOURS_ONLY_STORAGE_KEY = "wtk_timeline_core_hours_only";
   const DAY_TYPE_STORAGE_KEY = "wtk_day_type";
   const WORK_TYPE_STORAGE_KEY = "wtk_work_type";
-  const RHYTHM_WORK_TYPE_STORAGE_KEY = "wtk_rhythm_work_type";
   const COMPARE_STORAGE_KEY = "wtk_compare_period";
   const AI_OVERLAY_STORAGE_KEY = "wtk_ai_overlay";
   const AI_ONLY_STORAGE_KEY = "wtk_ai_only";
   const PROJECT_STORAGE_KEY = "wtk_project";
 
   const state = {
-    rangeDays: 7,        // used for stat tiles / trend / sessions; "all" resolves to a day count once first-activity is known
-    rangeIsAllTime: false,
-    rangePreset: null,   // null | "this-week" | "last-week" — a fixed calendar week instead of a trailing day count
-    firstActivityDate: null, // Date or null; fetched once at startup
     periodMode: "week",  // "week" | "month"
     displayMode: "totals", // "totals" | "timeline" — timeline is week-only
     weekOffset: 0,        // 0 = current week (Mon-Sun), -1 = previous week, etc.
@@ -117,19 +112,64 @@
     timelineCoreHoursOnly: safeGetItem(CORE_HOURS_ONLY_STORAGE_KEY) === "1", // crop the timeline y-axis to core hours ± 1h
     dayType: safeGetItem(DAY_TYPE_STORAGE_KEY) || "all", // "all" | "weekday" | "weekend"
     workType: safeGetItem(WORK_TYPE_STORAGE_KEY) || "all", // "all" | "work" | "leisure"
-    // Independent of the global work-type filter chip above — the rhythm
-    // card deliberately ignores that filter (see its scope-line), but still
-    // needs work/leisure separation of its own; defaults to "work" so
-    // personal/leisure activity doesn't skew the "when do I start/stop
-    // working" read by default.
-    rhythmWorkType: safeGetItem(RHYTHM_WORK_TYPE_STORAGE_KEY) || "work", // "work" | "leisure" | "all"
+    // The rhythm card is about when you start and stop working, so it is
+    // always work time (leisure would skew the read) and ignores the period.
+    rhythmWorkType: "work",
     compareEnabled: safeGetItem(COMPARE_STORAGE_KEY) === "1", // ghost bars for the previous period on the weekly overview chart
     aiOverlay: safeGetItem(AI_OVERLAY_STORAGE_KEY) === "1", // show AI-tool time as an overlay (v1.38)
     aiOnly: safeGetItem(AI_ONLY_STORAGE_KEY) === "1",       // count only time spent in AI tools
     // Project filter (v1.51): "" = all, "none" = work time without a project,
     // otherwise a project id. Project time is always work time.
     project: safeGetItem(PROJECT_STORAGE_KEY) || "",
+    // One calendar period (day, week or month, stepped back with an offset)
+    // drives everything below the filter bar.
+    periodUnit: ["day", "week", "month"].includes(safeGetItem("wtk_period_unit")) ? safeGetItem("wtk_period_unit") : "week",
+    periodOffset: 0, // 0 = the current day/week/month, -1 = the one before, ...
   };
+
+  // Start (inclusive) and end (exclusive) of the selected period. A period
+  // that is still running ends today, so totals and averages never count
+  // days that haven't happened yet.
+  function periodBounds() {
+    const u = state.periodUnit, o = state.periodOffset;
+    let start, fullEnd;
+    if (u === "day") { start = addDaysToToday(o); fullEnd = new Date(start); fullEnd.setDate(fullEnd.getDate() + 1); }
+    else if (u === "week") { start = new Date(mondayOf(today)); start.setDate(start.getDate() + 7 * o); fullEnd = new Date(start); fullEnd.setDate(fullEnd.getDate() + 7); }
+    else { start = new Date(today.getFullYear(), today.getMonth() + o, 1); fullEnd = new Date(start.getFullYear(), start.getMonth() + 1, 1); }
+    const tomorrow = addDaysToToday(1);
+    const end = fullEnd > tomorrow ? tomorrow : fullEnd;
+    const days = Math.max(1, Math.round((end - start) / 86400000));
+    return { start, end, fullEnd, days };
+  }
+
+  function periodLabel() {
+    const { start, fullEnd } = periodBounds();
+    const u = state.periodUnit, o = state.periodOffset;
+    const last = new Date(fullEnd); last.setDate(last.getDate() - 1);
+    if (u === "day") {
+      const name = o === 0 ? "Today" : o === -1 ? "Yesterday" : start.toLocaleDateString("en-US", { weekday: "long" });
+      return { name, dates: start.toLocaleDateString("en-US", { month: "short", day: "numeric" }) };
+    }
+    if (u === "week") {
+      const name = o === 0 ? "This week" : o === -1 ? "Last week" : "Week of " + formatShortDate(start);
+      return { name, dates: formatShortDate(start) + " – " + formatShortDate(last) };
+    }
+    const name = o === 0 ? "This month" : o === -1 ? "Last month" : start.toLocaleDateString("en-US", { month: "long" });
+    return { name, dates: start.toLocaleDateString("en-US", { month: "long", year: "numeric" }) };
+  }
+
+  // The overview chart shows the selected week or month; a single day shows
+  // its week, so the day stays in context.
+  function syncOverviewFromPeriod() {
+    const { start } = periodBounds();
+    if (state.periodUnit === "month") {
+      state.periodMode = "month";
+      state.monthOffset = (start.getFullYear() - today.getFullYear()) * 12 + start.getMonth() - today.getMonth();
+    } else {
+      state.periodMode = "week";
+      state.weekOffset = Math.round((mondayOf(start) - mondayOf(today)) / (7 * 86400000));
+    }
+  }
 
   function setProject(project) {
     state.project = project || "";
@@ -166,30 +206,6 @@
     safeSetItem(WORK_TYPE_STORAGE_KEY, state.workType);
   }
 
-  function setRhythmWorkType(workType) {
-    state.rhythmWorkType = VALID_WORK_TYPES.includes(workType) ? workType : "work";
-    safeSetItem(RHYTHM_WORK_TYPE_STORAGE_KEY, state.rhythmWorkType);
-  }
-
-  function setRangeFromParam(range) {
-    state.rangePreset = range === "this-week" || range === "last-week" ? range : null;
-    state.rangeIsAllTime = range === "all";
-    if (!state.rangeIsAllTime && !state.rangePreset) state.rangeDays = +range;
-  }
-
-  // Bounds of a fixed calendar-week preset, expressed the same way the rest of
-  // the app expresses ranges: a day count plus an exclusive end date (passed
-  // as `?end=` to the stats endpoints; see effectiveRangeEnd()).
-  function presetRangeBounds(preset) {
-    const monday = mondayOf(today);
-    if (preset === "this-week") {
-      const days = Math.floor((today - monday) / 86400000) + 1;
-      return { days, end: addDaysToToday(1) };
-    }
-    // last-week
-    return { days: 7, end: monday };
-  }
-
   // Reflects the current filter state into the URL (via replaceState, so
   // filter clicks don't pollute browser history) so the dashboard's state can
   // be bookmarked or shared as a link.
@@ -198,9 +214,9 @@
     if (state.workType !== "all") params.set("workType", state.workType);
     else params.delete("workType");
 
-    if (state.rangePreset) params.set("range", state.rangePreset);
-    else if (state.rangeIsAllTime) params.set("range", "all");
-    else params.set("range", String(state.rangeDays));
+    params.delete("range");
+    params.set("period", state.periodUnit);
+    if (state.periodOffset) params.set("offset", String(state.periodOffset)); else params.delete("offset");
 
     if (state.dayType !== "all") params.set("dayType", state.dayType);
     else params.delete("dayType");
@@ -215,7 +231,6 @@
 
   const VALID_WORK_TYPES = ["all", "work", "leisure"];
   const VALID_DAY_TYPES = ["all", "weekday", "weekend"];
-  const VALID_RANGES = ["1", "7", "30", "90", "all", "this-week", "last-week"];
 
   // Applies workType/range/dayType from the URL query string (if present and
   // valid) on top of whatever setDayType/setWorkType already loaded from
@@ -232,8 +247,10 @@
     const dayType = params.get("dayType");
     if (VALID_DAY_TYPES.includes(dayType)) setDayType(dayType);
 
-    const range = params.get("range");
-    if (VALID_RANGES.includes(range)) setRangeFromParam(range);
+    const unit = params.get("period");
+    if (["day", "week", "month"].includes(unit)) state.periodUnit = unit;
+    const off = parseInt(params.get("offset") || "0", 10);
+    if (Number.isFinite(off) && off <= 0) state.periodOffset = off;
 
     const aiOverlay = params.get("aiOverlay");
     if (aiOverlay === "true" || aiOverlay === "false") setAiOverlay(aiOverlay === "true");
@@ -249,19 +266,10 @@
     }
   }
 
-  // Re-syncs the segmented-button / filter-chip aria-pressed state (and the
-  // range filter-chips, which don't go through setDayType/setWorkType) after
+  // Re-syncs the segmented-button aria-pressed state after
   // bootstrapStateFromUrl() may have changed state without going through a
   // click handler.
   function syncFilterButtonsFromState() {
-    document.querySelectorAll(".filter-chip").forEach(chip => {
-      const range = chip.getAttribute("data-range");
-      const active = state.rangePreset
-        ? range === state.rangePreset
-        : state.rangeIsAllTime ? range === "all" : +range === state.rangeDays;
-      chip.setAttribute("aria-pressed", active ? "true" : "false");
-    });
-
     document.getElementById("dayTypeGroup").querySelectorAll(".segmented-btn").forEach(btn => {
       btn.setAttribute("aria-pressed", btn.getAttribute("data-day-type") === state.dayType ? "true" : "false");
     });
@@ -365,14 +373,6 @@
     return fetchJson("/api/stats/month?" + params.toString());
   }
 
-  async function fetchFirstActivity() {
-    // Deliberately not day-type-scoped: this anchors the "All time" range
-    // filter and should reflect the first activity ever tracked, regardless
-    // of which day-of-week filter happens to be selected.
-    const params = withDeviceParam(new URLSearchParams());
-    const query = params.toString();
-    return fetchJson("/api/stats/first-activity" + (query ? "?" + query : ""));
-  }
 
   async function fetchSessions(rangeDays, endDate) {
     const params = withStatsParams(new URLSearchParams({ days: String(rangeDays) }));
@@ -395,7 +395,7 @@
   // Weekly target/balance always measures *work* time against the target,
   // regardless of the global "work/leisure" filter chip — deliberately not
   // routed through withStatsParams (which would apply state.workType and
-  // state.dayType), same reasoning as fetchFirstActivity() above. Device
+  // state.dayType), same reasoning as the other unfiltered fetches. Device
   // filtering still applies, since "is this device's balance on track" is a
   // legitimate question.
   //
@@ -427,22 +427,20 @@
     const rangeDays = effectiveRangeDays();
     const rangeEnd = effectiveRangeEnd();
     // Previous-period comparison always covers the same number of days
-    // immediately before the current window, whether that window trails from
-    // today or is anchored to a fixed preset end date.
-    const previousEnd = rangeEnd
-      ? new Date(rangeEnd.getFullYear(), rangeEnd.getMonth(), rangeEnd.getDate() - rangeDays)
-      : addDaysToToday(-rangeDays);
+    // immediately before the current window.
+    const pStart = periodBounds().start;
+    const prevStart = state.periodUnit === "month"
+      ? new Date(pStart.getFullYear(), pStart.getMonth() - 1, 1)
+      : new Date(pStart.getFullYear(), pStart.getMonth(), pStart.getDate() - (state.periodUnit === "week" ? 7 : 1));
+    const previousEnd = new Date(prevStart.getFullYear(), prevStart.getMonth(), prevStart.getDate() + rangeDays);
     const [current, previous, trendSummary] = await Promise.all([
-      fetchSummary(rangeDays, rangeEnd || undefined),
+      fetchSummary(rangeDays, rangeEnd),
       fetchSummary(rangeDays, previousEnd),
       fetchSummary(12),
     ]);
 
     const sparkValues = trendSummary.daily.map(d => d.hours);
     const spark = sparklinePath(sparkValues, 96, 28);
-
-    const activeDaysLabel = current.activeDayCount + " / " + current.rangeDayCount;
-    const prevActiveDaysLabel = previous.activeDayCount;
 
     const tiles = [
       {
@@ -455,12 +453,6 @@
         label: "Avg hours / active day",
         value: fmtHours(current.averageHoursPerActiveDay),
         deltaHtml: deltaHtml(current.averageHoursPerActiveDay, previous.averageHoursPerActiveDay, true),
-        spark: false,
-      },
-      {
-        label: "Active days",
-        value: activeDaysLabel,
-        deltaHtml: deltaHtml(current.activeDayCount, prevActiveDaysLabel, true),
         spark: false,
       },
       {
@@ -543,21 +535,14 @@
     ).join("");
   }
 
-  /// Resolves the "All time" filter to a concrete day count once the first tracked
-  /// activity date is known; falls back to a generous default before that resolves.
+  // Day count of the selected period (a running period ends today).
   function effectiveRangeDays() {
-    if (state.rangePreset) return presetRangeBounds(state.rangePreset).days;
-    if (!state.rangeIsAllTime) return state.rangeDays;
-    if (!state.firstActivityDate) return 3650; // nothing tracked yet, or still loading
-    const days = Math.floor((today - startOfDay(state.firstActivityDate)) / 86400000) + 1;
-    return Math.max(1, days);
+    return periodBounds().days;
   }
 
-  // The fixed exclusive end date a range preset ("this-week"/"last-week")
-  // anchors to, or null for the usual trailing-from-today ranges (where every
-  // fetch*() call already defaults to ending "tomorrow" server-side).
+  // Exclusive end date of the selected period, passed as `?end=` to the stats endpoints.
   function effectiveRangeEnd() {
-    return state.rangePreset ? presetRangeBounds(state.rangePreset).end : null;
+    return periodBounds().end;
   }
 
   function addDaysToToday(offset) {
@@ -597,7 +582,6 @@
       const monthData = await fetchMonth(anchor);
       days = monthData.days.map(toOverviewDay);
       rangeLabel = anchor.toLocaleDateString("en-US", { month: "long", year: "numeric" });
-      document.getElementById("periodNext").disabled = state.monthOffset >= 0;
       compareAnchor = new Date(anchor.getFullYear(), anchor.getMonth() - 1, 1);
     } else {
       const baseMonday = mondayOf(today);
@@ -607,13 +591,9 @@
       days = weekData.days.map(toOverviewDay);
       const sunday = new Date(monday); sunday.setDate(sunday.getDate() + 6);
       rangeLabel = formatShortDate(monday) + " – " + formatShortDate(sunday);
-      document.getElementById("periodNext").disabled = state.weekOffset >= 0;
       compareAnchor = new Date(monday);
       compareAnchor.setDate(compareAnchor.getDate() - 7);
     }
-
-    document.getElementById("periodRange").textContent = rangeLabel;
-    document.getElementById("periodPrev").disabled = false;
 
     const periodTotalHours = days.reduce((sum, d) => sum + d.hours, 0);
     const activeDayCount = days.filter(d => d.hours > 0).length;
@@ -926,10 +906,10 @@
 
     const grid = document.getElementById("targetStatGrid");
     grid.innerHTML = "";
-    buildMiniStatTile(grid, "This week", fmtHours(currentWeekHours));
+    buildMiniStatTile(grid, "Worked", fmtHours(currentWeekHours));
     buildMiniStatTile(grid, "Target by now", fmtHours(targetByNow));
-    buildMiniStatTile(grid, "This week's balance", fmtSignedHours(weekBalance), weekBalance >= 0 ? "on track" : "behind", weekBalance >= 0);
-    buildMiniStatTile(grid, "Carried (" + pastWeekCount + "wk)", fmtSignedHours(carriedBalance), null, carriedBalance >= 0);
+    buildMiniStatTile(grid, "Balance", fmtSignedHours(weekBalance), weekBalance >= 0 ? "on track" : "behind", weekBalance >= 0);
+    buildMiniStatTile(grid, "Carried from " + pastWeekCount + " weeks", fmtSignedHours(carriedBalance), null, carriedBalance >= 0);
 
     // ---- progress bar (this week vs. target-by-now) ----
     const progressSvg = document.getElementById("targetProgressSvg");
@@ -948,6 +928,15 @@
     progressSvg.setAttribute("viewBox", "0 0 " + PW + " 56");
     progressSvg.setAttribute("role", "img");
     progressSvg.setAttribute("aria-label", "This week's progress: " + fmtHours(currentWeekHours) + " of a " + fmtHours(currentWeekTarget) + " target.");
+    const progressHtml = document.getElementById("targetProgressHtml");
+    if (progressHtml) {
+      const pct = v => Math.max(0, Math.min(100, v / domain * 100)).toFixed(1);
+      progressHtml.innerHTML =
+        '<div class="wb-track" role="img" aria-label="' + fmtHours(currentWeekHours) + ' of ' + fmtHours(currentWeekTarget) + ', target by now ' + fmtHours(targetByNow) + '">' +
+        '<div class="wb-fill" style="width:' + pct(currentWeekHours) + '%"></div>' +
+        '<div class="wb-mark" style="left:' + pct(targetByNow) + '%"></div></div>' +
+        '<div class="wb-legend"><span>' + fmtHours(currentWeekHours) + ' of ' + fmtHours(currentWeekTarget) + '</span><span>Target by now ' + fmtHours(targetByNow) + '</span></div>';
+    }
 
     // ---- balance bar + running-total line chart ----
     const deltas = pastWeekTotals.map((h, i) => h - pastWeekTargets[i]).concat([weekBalance]);
@@ -1122,11 +1111,6 @@
       segments: d.segments,
       aiSegments: d.aiSegments || [],
     }));
-
-    const sunday = new Date(monday); sunday.setDate(sunday.getDate() + 6);
-    document.getElementById("periodRange").textContent = formatShortDate(monday) + " – " + formatShortDate(sunday);
-    document.getElementById("periodPrev").disabled = false;
-    document.getElementById("periodNext").disabled = state.weekOffset >= 0;
 
     const W = 1040, H = 320;
     const padL = 36, padR = 12, padT = 12, padB = 26;
@@ -1304,7 +1288,7 @@
   async function renderTrendChart() {
     const rangeDays = effectiveRangeDays();
     const trendDays = Math.max(rangeDays, 14);
-    const summary = await fetchSummary(trendDays, effectiveRangeEnd() || undefined);
+    const summary = await fetchSummary(trendDays, effectiveRangeEnd());
     const series = summary.daily.map(d => ({ date: parseIsoDate(d.date), hours: d.hours }));
 
     document.getElementById("trendCaption").textContent =
@@ -1408,7 +1392,7 @@
   /* ---------- Session log table ---------- */
 
   async function renderSessionTable() {
-    const sessions = await fetchSessions(effectiveRangeDays(), effectiveRangeEnd() || undefined);
+    const sessions = await fetchSessions(effectiveRangeDays(), effectiveRangeEnd());
 
     const CAP = 30;
     const shown = sessions.slice(0, CAP);
@@ -1442,6 +1426,8 @@
   /* ---------- Render all ---------- */
 
   async function renderAll() {
+    syncOverviewFromPeriod();
+    renderFilterBar();
     await Promise.all([
       renderStatTiles(),
       renderWeeklyChart(),
@@ -1452,18 +1438,135 @@
     ]);
   }
 
-  /* ---------- Wiring: filters ---------- */
+  /* ---------- Filter bar ---------- */
 
-  document.querySelectorAll(".filter-chip").forEach(chip => {
-    chip.addEventListener("click", () => {
-      document.querySelectorAll(".filter-chip").forEach(c => c.setAttribute("aria-pressed", "false"));
-      chip.setAttribute("aria-pressed", "true");
-      const range = chip.getAttribute("data-range");
-      setRangeFromParam(range);
-      updateUrlFromState();
-      renderAll();
-    });
+  const unitGroup = document.getElementById("unitGroup");
+  const moreBtn = document.getElementById("moreBtn");
+  const morePanel = document.getElementById("morePanel");
+  const activeChips = document.getElementById("activeChips");
+
+  function rerender() {
+    updateUrlFromState();
+    renderAll().catch(err => { console.error(err); showToast("Could not load dashboard data", true); });
+  }
+
+  // Everything that narrows the numbers beyond period and type, as removable chips.
+  function activeExtras() {
+    const list = [];
+    if (state.project) {
+      const name = state.project === "none" ? "No project" : ((projectsCache.find(p => p.id === state.project) || {}).name || "Project");
+      list.push({ key: "project", text: "Project: " + name, clear: () => { setProject(""); document.getElementById("projectFilter").value = ""; } });
+    }
+    if (state.dayType !== "all") list.push({ key: "days", text: state.dayType === "weekday" ? "Weekdays only" : "Weekend only", clear: () => setDayType("all") });
+    if (state.aiOnly) list.push({ key: "aiOnly", text: "Only AI time", clear: () => setAiOnly(false) });
+    if (state.aiOverlay) list.push({ key: "aiOverlay", text: "AI time shown", clear: () => setAiOverlay(false) });
+    return list;
+  }
+
+  function renderFilterBar() {
+    unitGroup.querySelectorAll(".segmented-btn").forEach(b => b.setAttribute("aria-pressed", String(b.getAttribute("data-unit") === state.periodUnit)));
+    const lbl = periodLabel();
+    document.getElementById("periodLabel").innerHTML = "<b>" + escapeHtml(lbl.name) + "</b> <span>" + escapeHtml(lbl.dates) + "</span>";
+    document.getElementById("stepNext").disabled = state.periodOffset >= 0;
+    document.getElementById("stepNow").hidden = state.periodOffset === 0;
+    document.getElementById("rangeSectionLabel").textContent = lbl.name + " · " + lbl.dates;
+    syncFilterButtonsFromState();
+    const extras = activeExtras();
+    const count = document.getElementById("moreCount");
+    count.hidden = extras.length === 0; count.textContent = String(extras.length);
+    moreBtn.setAttribute("aria-label", extras.length ? "Filters, " + extras.length + " active" : "Filters");
+    activeChips.hidden = extras.length === 0;
+    activeChips.innerHTML = extras.map(e =>
+      '<button class="fchip" data-key="' + e.key + '" aria-label="Remove filter ' + escapeHtml(e.text) + '">' + escapeHtml(e.text) +
+      ' <svg viewBox="0 0 16 16" width="12" height="12" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M4 4l8 8M12 4l-8 8"/></svg></button>'
+    ).join("") + (extras.length > 1 ? '<button class="fbar-link" data-key="all">Clear all</button>' : "");
+    document.getElementById("projectField").hidden = document.getElementById("projectFilter").hidden;
+  }
+
+  activeChips.addEventListener("click", e => {
+    const b = e.target.closest("button"); if (!b) return;
+    const key = b.getAttribute("data-key");
+    activeExtras().forEach(x => { if (key === "all" || x.key === key) x.clear(); });
+    rerender();
   });
+
+  unitGroup.querySelectorAll(".segmented-btn").forEach(btn => btn.addEventListener("click", () => {
+    const unit = btn.getAttribute("data-unit");
+    if (unit === state.periodUnit) return;
+    // Keep the moment in view: switching unit jumps to the period that
+    // contains the start of the one you were looking at.
+    const anchor = periodBounds().start;
+    state.periodUnit = unit; safeSetItem("wtk_period_unit", unit);
+    if (unit === "day") state.periodOffset = state.periodOffset === 0 ? 0 : Math.round((anchor - today) / 86400000);
+    else if (unit === "week") state.periodOffset = Math.round((mondayOf(anchor) - mondayOf(today)) / (7 * 86400000));
+    else state.periodOffset = (anchor.getFullYear() - today.getFullYear()) * 12 + anchor.getMonth() - today.getMonth();
+    rerender();
+  }));
+  document.getElementById("stepPrev").addEventListener("click", () => { state.periodOffset -= 1; rerender(); });
+  document.getElementById("stepNext").addEventListener("click", () => { if (state.periodOffset < 0) { state.periodOffset += 1; rerender(); } });
+  document.getElementById("stepNow").addEventListener("click", () => { state.periodOffset = 0; rerender(); });
+
+  function openMore(open) {
+    morePanel.hidden = !open;
+    moreBtn.setAttribute("aria-expanded", String(open));
+    if (open) (morePanel.querySelector("select:not([hidden]), button") || morePanel).focus();
+  }
+  moreBtn.addEventListener("click", () => openMore(morePanel.hidden));
+  document.getElementById("moreDone").addEventListener("click", () => { openMore(false); moreBtn.focus(); });
+  document.getElementById("resetAll").addEventListener("click", () => { activeExtras().forEach(x => x.clear()); rerender(); });
+  document.addEventListener("keydown", e => { if (e.key === "Escape" && !morePanel.hidden) { openMore(false); moreBtn.focus(); } });
+  document.addEventListener("pointerdown", e => { if (!morePanel.hidden && !e.target.closest(".fpop-wrap")) openMore(false); });
+  // Controls inside the panel already re-render through their own handlers; refresh the chips after them.
+  morePanel.addEventListener("change", () => setTimeout(renderFilterBar, 0));
+  morePanel.addEventListener("click", e => { if (e.target.closest(".segmented-btn")) setTimeout(renderFilterBar, 0); });
+
+  /* ---------- Collapsible boxes ---------- */
+
+  // Every titled box can be folded down to its header. Which ones are folded
+  // is remembered per browser (localStorage, same guarded wrapper as the
+  // other view state); boxes never touched keep their default (the session
+  // log starts folded, everything else open). Folding is purely visual: the
+  // charts inside keep rendering, so unfolding is instant.
+  const COLLAPSED_STORAGE_KEY = "wtk_collapsed_boxes";
+  function loadCollapsed() {
+    try {
+      const parsed = JSON.parse(safeGetItem(COLLAPSED_STORAGE_KEY) || "{}");
+      return parsed && typeof parsed === "object" && !Array.isArray(parsed) ? parsed : {};
+    } catch (err) {
+      return {};
+    }
+  }
+  const collapsedState = loadCollapsed();
+  const CHEVRON = '<svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M6 9l6 6 6-6"></path></svg>';
+
+  document.querySelectorAll("[data-collapsible]").forEach(box => {
+    const key = box.getAttribute("data-collapsible");
+    const header = box.querySelector(":scope > .card-header, :scope > .week-card-head");
+    const titles = header.querySelector(".titles");
+    const heading = header.querySelector("h2");
+    const btn = document.createElement("button");
+    btn.type = "button";
+    btn.className = "collapse-btn";
+    btn.innerHTML = CHEVRON;
+    header.insertBefore(btn, header.firstChild);
+
+    function apply(collapsed) {
+      box.classList.toggle("is-collapsed", collapsed);
+      btn.setAttribute("aria-expanded", collapsed ? "false" : "true");
+      btn.setAttribute("aria-label", (collapsed ? "Expand " : "Collapse ") + heading.textContent.trim());
+    }
+    function toggle() {
+      const collapsed = !box.classList.contains("is-collapsed");
+      apply(collapsed);
+      collapsedState[key] = collapsed;
+      safeSetItem(COLLAPSED_STORAGE_KEY, JSON.stringify(collapsedState));
+    }
+    apply(key in collapsedState ? !!collapsedState[key] : box.getAttribute("data-collapsed-default") === "true");
+    btn.addEventListener("click", toggle);
+    titles.addEventListener("click", toggle);
+  });
+
+  /* ---------- Wiring: filters ---------- */
 
   const dayTypeGroup = document.getElementById("dayTypeGroup");
   dayTypeGroup.querySelectorAll(".segmented-btn").forEach(btn => {
@@ -1510,43 +1613,7 @@
     renderAll();
   });
 
-  const rhythmWorkTypeGroup = document.getElementById("rhythmWorkTypeGroup");
-  rhythmWorkTypeGroup.querySelectorAll(".segmented-btn").forEach(btn => {
-    if (btn.getAttribute("data-rhythm-work-type") === state.rhythmWorkType) {
-      rhythmWorkTypeGroup.querySelectorAll(".segmented-btn").forEach(b => b.setAttribute("aria-pressed", "false"));
-      btn.setAttribute("aria-pressed", "true");
-    }
-    btn.addEventListener("click", () => {
-      rhythmWorkTypeGroup.querySelectorAll(".segmented-btn").forEach(b => b.setAttribute("aria-pressed", "false"));
-      btn.setAttribute("aria-pressed", "true");
-      setRhythmWorkType(btn.getAttribute("data-rhythm-work-type"));
-      renderRhythm();
-    });
-  });
-
-  /* ---------- Wiring: week/month period navigation & mode toggle ---------- */
-
-  document.getElementById("periodPrev").addEventListener("click", () => {
-    if (state.periodMode === "month") state.monthOffset -= 1;
-    else state.weekOffset -= 1;
-    renderWeeklyChart();
-  });
-  document.getElementById("periodNext").addEventListener("click", () => {
-    if (state.periodMode === "month") {
-      if (state.monthOffset < 0) { state.monthOffset += 1; renderWeeklyChart(); }
-    } else {
-      if (state.weekOffset < 0) { state.weekOffset += 1; renderWeeklyChart(); }
-    }
-  });
-
-  document.querySelectorAll('[aria-label="Period view"] .segmented-btn').forEach(btn => {
-    btn.addEventListener("click", () => {
-      document.querySelectorAll('[aria-label="Period view"] .segmented-btn').forEach(b => b.setAttribute("aria-pressed", "false"));
-      btn.setAttribute("aria-pressed", "true");
-      state.periodMode = btn.getAttribute("data-period");
-      renderWeeklyChart();
-    });
-  });
+  /* ---------- Wiring: overview chart display ---------- */
 
   const displayModeGroup = document.getElementById("displayModeGroup");
   document.querySelectorAll('#displayModeGroup .segmented-btn').forEach(btn => {
@@ -2854,10 +2921,6 @@
       // polling the API again — refreshDeviceFilterDropdown()'s own periodic
       // (device-add/revoke-triggered) fetches keep devicesCache fresh enough.
       setInterval(() => updateDeviceHealthBanner(devicesCache), 5 * 60 * 1000);
-
-      fetchFirstActivity()
-        .then(data => { state.firstActivityDate = data.date ? parseIsoDate(data.date) : null; })
-        .catch(err => console.error(err));
 
       fetchSettings()
         .then(settings => {

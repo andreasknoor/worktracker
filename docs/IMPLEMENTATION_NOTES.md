@@ -199,37 +199,39 @@ client-side in `renderTargetBalance`; the server only stores and validates
 the date. `PUT /api/settings` keeps the stored date when the field is
 omitted, so a dashboard tab still running pre-v1.32 JS can't clear it.
 
-## D7 — Filter scope: card order and the `.scope-badge` tiers
+## D7 — Filter scope: one period, one rule (replaced in v1.54)
 
-Added after v1: the top filter row (date range, day type, work type) does
-not apply uniformly to every card, and that used to be invisible. Three
-tiers exist, driven by what each card's fetch call actually sends:
+Until v1.53 the filter row (seven date-range chips, day type, work type, AI
+toggles) applied unevenly: some cards obeyed all of it, one obeyed part of
+it, two ignored it. That was made visible with `.scope-badge` tiers, side
+stripes and per-card scope lines, which turned out to be more to read than the
+filters themselves.
 
-- **`tier-full`** — Total hours/Avg/Active days/Longest session, Daily
-  hours trend, Session log. All go through `withStatsParams` in
-  `public/js/app.js`, so every filter chip applies.
-- **`tier-partial`** — Weekly overview. Also goes through
-  `withStatsParams`, so day type, work type and the device picker apply
-  (the badge names only the filter-row chips; the device picker lives in
-  the header, so the scope line spells it out), but the date-range
-  chips don't — the card has its own Week/Month + ‹ › navigator instead,
-  and always shows whatever period that's on regardless of "Last 7
-  days"/"This week"/etc. above.
-- **`tier-none`** — Weekly work target/balance and Daily rhythm. Deliberately
-  bypass `withStatsParams` (via `fetchWeekForBalance`/
-  `fetchWeekTimelineForRhythm`), respecting only the device picker — see D6
-  above for why the target/balance card in particular needs to stay
-  work-time-only regardless of the work/leisure toggle.
+v1.54 replaces that with one rule: **everything below the filter bar follows
+it, no exceptions.** The bar holds a single calendar period (Day / Week /
+Month, stepped with ‹ › via `state.periodUnit` + `state.periodOffset`,
+resolved by `periodBounds()` in `public/js/app.js`), the Work / Leisure /
+Both switch, and a "Filters" popover (project, day type, AI toggles) whose
+active entries show as removable chips under the bar. The device picker stays
+in the header because it applies to the whole page. A running period ends
+today, so averages never count days that haven't happened; "vs prior period"
+compares with the same stretch of the previous day/week/month.
 
-Two changes make this legible: the dashboard's card order now roughly
-follows filter reach (fully-filtered cards sit closest to the filter row;
-`tier-none` cards are grouped into their own "Always current" section
-rather than interleaved with filtered ones — but kept high on the page,
-not demoted to the bottom, since target/balance is exactly the kind of
-thing you'd check first regardless of any filter), and every card carries
-an explicit `.scope-badge` (plus a colored left edge on the `.card` for
-fast scanning). The badge exists because position alone can't distinguish
-`tier-partial` from `tier-none` — only the badge text can.
+The two cards that must stay independent of it, Flex-time balance and Daily
+rhythm (see D6 for why the balance stays work-time-only), bypass
+`withStatsParams` as before and say so in one caption line ("Not affected by
+the period or filters above"). The rhythm card lost its own Work/Leisure/Both
+switch and is always work time.
+
+The rolling "Last 7/30/90 days" and "All time" ranges are gone; the
+`?range=` URL parameter was replaced by `?period=day|week|month&offset=-n`.
+`GET /api/stats/first-activity` is still served but the dashboard no longer
+calls it.
+
+Every titled box (this-week card, overview, AI tools, trend, balance,
+rhythm, session log) folds to its header; which ones are folded is kept per
+browser under `wtk_collapsed_boxes` (default: only the session log is
+folded). The ring and the key-figure tiles have no title and don't fold.
 
 ## Mac tracker: menu-bar icon invisible when run via `swift run`
 
