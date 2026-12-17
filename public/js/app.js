@@ -551,9 +551,125 @@
     return d;
   }
 
+  // Daily overview: the selected day as a rising curve of accumulated work time
+  // toward the 8h target, with leisure as marks on the baseline. A running day
+  // shows "now" and, while under target, a dotted forecast at the current pace.
+  async function renderDayChart() {
+    const day0 = periodBounds().start;
+    const data = await fetchWeekTimeline(mondayOf(day0));
+    const dayData = data.days.find(d => startOfDay(parseIsoDate(d.date)).getTime() === day0.getTime());
+    const segments = dayData ? dayData.segments : [];
+    const counted = segments.filter(sg => state.workType === "leisure" ? sg.workType === "leisure" : sg.workType !== "leisure")
+      .sort((a, b) => a.startMinutes - b.startMinutes);
+    const leisure = state.workType === "all" ? segments.filter(sg => sg.workType === "leisure") : [];
+    const total = counted.reduce((sum, sg) => sum + (sg.endMinutes - sg.startMinutes), 0);
+    const isToday = day0.getTime() === today.getTime();
+    const nowMin = isToday ? new Date().getHours() * 60 + new Date().getMinutes() : null;
+    const showTarget = state.workType !== "leisure" && !state.project;
+    const target = 8 * 60;
+
+    document.getElementById("periodTitle").textContent = "Daily overview";
+    document.getElementById("weeklyCaption").textContent = state.workType === "leisure" ? "Leisure time accumulated through the day" : "Work time accumulated through the day";
+    const label = periodLabel();
+    document.getElementById("weeklySummaryLine").textContent = label.name + " · " + label.dates + " · " + fmtMinutes(total) +
+      (showTarget ? (total >= target ? " · target reached" : " · " + fmtMinutes(target - total) + " to the 8h target") : "");
+
+    const W = 1040, H = 300, padL = 40, padR = 14, padT = 26, padB = 30;
+    const plotW = W - padL - padR, plotH = H - padT - padB;
+    const allMins = segments.flatMap(sg => [sg.startMinutes, sg.endMinutes]);
+    const h0 = Math.max(0, Math.min(6, allMins.length ? Math.floor(Math.min.apply(null, allMins) / 60) : 6));
+    const h1 = Math.min(24, Math.max(22, allMins.length ? Math.ceil(Math.max.apply(null, allMins) / 60) : 22));
+    const xOf = m => padL + ((m / 60 - h0) / (h1 - h0)) * plotW;
+    const yMax = Math.max(showTarget ? target : 0, total, 60) * 1.08;
+    const yOf = m => padT + plotH - (m / yMax) * plotH;
+    const svg = document.getElementById("dayCurveSvg");
+    const parts = [];
+
+    const step = yMax > 600 ? 120 : yMax > 300 ? 60 : 30;
+    for (let m = 0; m <= yMax; m += step) {
+      const y = yOf(m);
+      parts.push('<line class="' + (m === 0 ? "baseline" : "gridline") + '" x1="' + padL + '" y1="' + y.toFixed(1) + '" x2="' + (W - padR) + '" y2="' + y.toFixed(1) + '"></line>');
+      parts.push('<text class="axis-label" x="' + (padL - 8) + '" y="' + (y + 3).toFixed(1) + '" text-anchor="end">' + Math.round(m / 60) + 'h</text>');
+    }
+    for (let h = h0; h <= h1; h += (h1 - h0) > 12 ? 2 : 1) {
+      const x = xOf(h * 60);
+      parts.push('<line class="gridline" x1="' + x.toFixed(1) + '" y1="' + padT + '" x2="' + x.toFixed(1) + '" y2="' + (padT + plotH) + '"></line>');
+      parts.push('<text class="axis-label" x="' + x.toFixed(1) + '" y="' + (H - 10) + '" text-anchor="middle">' + String(h).padStart(2, "0") + '</text>');
+    }
+    if (showTarget) {
+      const ty = yOf(target);
+      parts.push('<line class="target-line" x1="' + padL + '" y1="' + ty.toFixed(1) + '" x2="' + (W - padR) + '" y2="' + ty.toFixed(1) + '"></line>');
+      parts.push('<text class="target-label" x="' + (W - padR) + '" y="' + (ty - 5).toFixed(1) + '" text-anchor="end">8h work target</text>');
+    }
+
+    // Accumulated curve: flat between sessions, rising during them.
+    const pts = [[xOf(h0 * 60), yOf(0)]];
+    let acc = 0;
+    counted.forEach(sg => {
+      pts.push([xOf(sg.startMinutes), yOf(acc)]);
+      acc += sg.endMinutes - sg.startMinutes;
+      pts.push([xOf(sg.endMinutes), yOf(acc)]);
+    });
+    const endX = isToday ? xOf(Math.max(nowMin, counted.length ? counted[counted.length - 1].endMinutes : 0)) : xOf(h1 * 60);
+    pts.push([endX, yOf(acc)]);
+    const d = pts.map((q, i) => (i ? "L" : "M") + q[0].toFixed(1) + " " + q[1].toFixed(1)).join(" ");
+    if (total > 0) {
+      parts.push('<path d="' + d + " L" + endX.toFixed(1) + " " + yOf(0).toFixed(1) + " L" + pts[0][0].toFixed(1) + " " + yOf(0).toFixed(1) + ' Z" fill="var(--series-1)" fill-opacity="0.18"></path>');
+      parts.push('<path d="' + d + '" fill="none" stroke="var(--series-1)" stroke-width="2.5" stroke-linejoin="round"></path>');
+    }
+    leisure.forEach(sg => {
+      parts.push('<rect x="' + xOf(sg.startMinutes).toFixed(1) + '" y="' + (yOf(0) - 7).toFixed(1) + '" width="' + Math.max(3, xOf(sg.endMinutes) - xOf(sg.startMinutes)).toFixed(1) + '" height="7" rx="2" fill="var(--leisure)"></rect>');
+    });
+    if (isToday && total > 0 && showTarget && total < target) {
+      const pace = Math.min(nowMin + (target - total), h1 * 60);
+      const fy = yOf(Math.min(target, total + (pace - nowMin)));
+      parts.push('<line x1="' + endX.toFixed(1) + '" y1="' + yOf(total).toFixed(1) + '" x2="' + xOf(pace).toFixed(1) + '" y2="' + fy.toFixed(1) + '" stroke="var(--series-1)" stroke-width="1.75" stroke-dasharray="2 5" stroke-linecap="round"></line>');
+    }
+    if (isToday && total > 0) {
+      const nx = endX, ny = yOf(total);
+      parts.push('<circle cx="' + nx.toFixed(1) + '" cy="' + ny.toFixed(1) + '" r="5.5" fill="var(--surface-1)" stroke="var(--text-primary)" stroke-width="2.5"></circle>');
+      const left = nx > W - 130;
+      parts.push('<text class="target-label" x="' + (nx + (left ? -11 : 11)).toFixed(1) + '" y="' + (ny - 11).toFixed(1) + '" text-anchor="' + (left ? "end" : "start") + '" style="fill:var(--text-primary);font-weight:600">now ' + formatMinutesAsClock(nowMin) + " · " + fmtMinutes(total) + '</text>');
+    } else if (total > 0) {
+      parts.push('<text class="target-label" x="' + (endX - 6).toFixed(1) + '" y="' + (yOf(total) - 8).toFixed(1) + '" text-anchor="end" style="fill:var(--text-primary);font-weight:600">' + fmtMinutes(total) + '</text>');
+    }
+    if (total === 0 && leisure.length === 0) {
+      parts.push('<text class="axis-label" x="' + (W / 2) + '" y="' + (padT + plotH / 2) + '" text-anchor="middle">Nothing tracked on this day</text>');
+    }
+    // Hover areas per session (tab-focusable like the other charts).
+    segments.forEach(sg => {
+      parts.push('<rect class="hit-col" tabindex="0" x="' + xOf(sg.startMinutes).toFixed(1) + '" y="' + padT + '" width="' + Math.max(4, xOf(sg.endMinutes) - xOf(sg.startMinutes)).toFixed(1) + '" height="' + plotH + '" data-start="' + sg.startMinutes + '" data-end="' + sg.endMinutes + '" data-type="' + sg.workType + '"></rect>');
+    });
+    svg.innerHTML = parts.join("");
+    svg.setAttribute("role", "img");
+    svg.setAttribute("aria-label", "Work time accumulated over the day, " + fmtMinutes(total) + " in total.");
+    svg.querySelectorAll(".hit-col").forEach(r => {
+      const tip = (x, y) => showTooltip(x, y, WORK_TYPE_LABELS[r.dataset.type] || "Session",
+        formatMinutesAsClock(+r.dataset.start) + "–" + formatMinutesAsClock(+r.dataset.end) + " (" + fmtMinutes(r.dataset.end - r.dataset.start) + ")");
+      r.addEventListener("pointermove", evt => tip(evt.clientX, evt.clientY));
+      r.addEventListener("pointerleave", hideTooltip);
+      r.addEventListener("focus", () => { const b = r.getBoundingClientRect(); tip(b.left + b.width / 2, b.top); });
+      r.addEventListener("blur", hideTooltip);
+    });
+
+    renderWorkTypeLegend(new Set(segments.map(sg => sg.workType)), false);
+    renderTimelineTable([{ date: day0, segments }]);
+  }
+
   /* ---------- Weekly / monthly bar chart ---------- */
 
   async function renderWeeklyChart() {
+    const isDay = state.periodUnit === "day";
+    document.getElementById("displayModeGroup").style.display = isDay ? "none" : "";
+    document.getElementById("dayCurveSvg").style.display = isDay ? "" : "none";
+    if (isDay) {
+      document.getElementById("weeklySvg").style.display = "none";
+      document.getElementById("timelineSvg").style.display = "none";
+      document.getElementById("coreHoursOnlyLabel").style.display = "none";
+      document.getElementById("comparePeriodLabel").style.display = "none";
+      return renderDayChart();
+    }
+    document.getElementById("weeklyCaption").textContent = "Hours worked per day";
     const isMonth = state.periodMode === "month";
     document.getElementById("periodTitle").textContent = isMonth ? "Monthly overview" : "Weekly overview";
 
