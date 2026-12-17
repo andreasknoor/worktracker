@@ -559,9 +559,10 @@
     const data = await fetchWeekTimeline(mondayOf(day0));
     const dayData = data.days.find(d => startOfDay(parseIsoDate(d.date)).getTime() === day0.getTime());
     const segments = dayData ? dayData.segments : [];
-    const counted = segments.filter(sg => state.workType === "leisure" ? sg.workType === "leisure" : sg.workType !== "leisure")
+    // "Both" counts everything, like the ring and the other overview figures;
+    // the leisure stretches are then drawn in the leisure color on the curve.
+    const counted = segments.filter(sg => state.workType === "all" || (state.workType === "leisure" ? sg.workType === "leisure" : sg.workType !== "leisure"))
       .sort((a, b) => a.startMinutes - b.startMinutes);
-    const leisure = state.workType === "all" ? segments.filter(sg => sg.workType === "leisure") : [];
     const total = counted.reduce((sum, sg) => sum + (sg.endMinutes - sg.startMinutes), 0);
     const isToday = day0.getTime() === today.getTime();
     const nowMin = isToday ? new Date().getHours() * 60 + new Date().getMinutes() : null;
@@ -569,7 +570,7 @@
     const target = 8 * 60;
 
     document.getElementById("periodTitle").textContent = "Daily overview";
-    document.getElementById("weeklyCaption").textContent = state.workType === "leisure" ? "Leisure time accumulated through the day" : "Work time accumulated through the day";
+    document.getElementById("weeklyCaption").textContent = (state.workType === "leisure" ? "Leisure" : state.workType === "work" ? "Work" : "Tracked") + " time accumulated through the day";
     const label = periodLabel();
     document.getElementById("weeklySummaryLine").textContent = label.name + " · " + label.dates + " · " + fmtMinutes(total) +
       (showTarget ? (total >= target ? " · target reached" : " · " + fmtMinutes(target - total) + " to the 8h target") : "");
@@ -605,10 +606,13 @@
     // Accumulated curve: flat between sessions, rising during them.
     const pts = [[xOf(h0 * 60), yOf(0)]];
     let acc = 0;
+    const leisureRuns = [];
     counted.forEach(sg => {
       pts.push([xOf(sg.startMinutes), yOf(acc)]);
+      const before = acc;
       acc += sg.endMinutes - sg.startMinutes;
       pts.push([xOf(sg.endMinutes), yOf(acc)]);
+      if (sg.workType === "leisure" && state.workType === "all") leisureRuns.push([xOf(sg.startMinutes), yOf(before), xOf(sg.endMinutes), yOf(acc)]);
     });
     const endX = isToday ? xOf(Math.max(nowMin, counted.length ? counted[counted.length - 1].endMinutes : 0)) : xOf(h1 * 60);
     pts.push([endX, yOf(acc)]);
@@ -617,8 +621,8 @@
       parts.push('<path d="' + d + " L" + endX.toFixed(1) + " " + yOf(0).toFixed(1) + " L" + pts[0][0].toFixed(1) + " " + yOf(0).toFixed(1) + ' Z" fill="var(--series-1)" fill-opacity="0.18"></path>');
       parts.push('<path d="' + d + '" fill="none" stroke="var(--series-1)" stroke-width="2.5" stroke-linejoin="round"></path>');
     }
-    leisure.forEach(sg => {
-      parts.push('<rect x="' + xOf(sg.startMinutes).toFixed(1) + '" y="' + (yOf(0) - 7).toFixed(1) + '" width="' + Math.max(3, xOf(sg.endMinutes) - xOf(sg.startMinutes)).toFixed(1) + '" height="7" rx="2" fill="var(--leisure)"></rect>');
+    leisureRuns.forEach(r => {
+      parts.push('<line x1="' + r[0].toFixed(1) + '" y1="' + r[1].toFixed(1) + '" x2="' + r[2].toFixed(1) + '" y2="' + r[3].toFixed(1) + '" stroke="var(--leisure)" stroke-width="2.5" stroke-linecap="round"></line>');
     });
     if (isToday && total > 0 && showTarget && total < target) {
       const pace = Math.min(nowMin + (target - total), h1 * 60);
@@ -633,7 +637,7 @@
     } else if (total > 0) {
       parts.push('<text class="target-label" x="' + (endX - 6).toFixed(1) + '" y="' + (yOf(total) - 8).toFixed(1) + '" text-anchor="end" style="fill:var(--text-primary);font-weight:600">' + fmtMinutes(total) + '</text>');
     }
-    if (total === 0 && leisure.length === 0) {
+    if (total === 0) {
       parts.push('<text class="axis-label" x="' + (W / 2) + '" y="' + (padT + plotH / 2) + '" text-anchor="middle">Nothing tracked on this day</text>');
     }
     // Hover areas per session (tab-focusable like the other charts).
@@ -642,7 +646,7 @@
     });
     svg.innerHTML = parts.join("");
     svg.setAttribute("role", "img");
-    svg.setAttribute("aria-label", "Work time accumulated over the day, " + fmtMinutes(total) + " in total.");
+    svg.setAttribute("aria-label", "Time accumulated over the day, " + fmtMinutes(total) + " in total.");
     svg.querySelectorAll(".hit-col").forEach(r => {
       const tip = (x, y) => showTooltip(x, y, WORK_TYPE_LABELS[r.dataset.type] || "Session",
         formatMinutesAsClock(+r.dataset.start) + "–" + formatMinutesAsClock(+r.dataset.end) + " (" + fmtMinutes(r.dataset.end - r.dataset.start) + ")");
